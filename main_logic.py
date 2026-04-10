@@ -109,7 +109,7 @@ def main():
         ai_text = gemini_data['candidates'][0]['content']['parts'][0]['text']
         
         try:
-            clean_text = ai_text.replace('```json', '').replace('```', '').strip()
+            clean_text = ai_text.replace('```json', '').replace('```python', '').replace('```', '').strip()
             drug_list = json.loads(clean_text)
             print(f"✔️ AI 추출 성공! 찾은 약 목록: {drug_list}")
         except Exception as e:

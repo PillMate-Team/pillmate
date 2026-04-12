@@ -4,154 +4,141 @@ import uuid
 import time
 
 # ==========================================
-# 🔑 1. 각종 API 키 세팅
+#환경 변수 및 API 키 세팅
 # ==========================================
 CLOVA_URL = "https://594h3g77j7.apigw.ntruss.com/custom/v1/51476/672f44131c4151b762e1a4d59ac058073274c863909008222e84adeb33649692/general"
-CLOVA_SECRET = "VFVObndnc0F0UlhncHJqd1JxWWNOYlRSZmpGWEtTUUg="
-GEMINI_API_KEY = "AIzaSyBwyyZdxWeYoB9dq_wIL4DDYf8-s2FcEFM" 
-DRUG_API_KEY = "2b1be0228135f830b71aa6ed8aa09eaf49c270de382b5e5eb85d9cead6c45a3b"
+CLOVA_SECRET = "ocr api"
+DRUG_API_KEY = "허가정보 api"
 
-IMAGE_PATH = "sample.jpg" # 테스트할 약봉투 사진
+OPENAI_API_KEY = "openai api"
+
+IMAGE_PATH = "sample2.jpg"
 
 # ==========================================
-# 🚀 3단 콤보 로직 시작!
+# 🛠️ ChatGPT 전용 호출 함수
 # ==========================================
-
-def main():
-    print("--------------------------------------------------")
-    print("🔄 [1단계] 네이버 클로바 OCR이 사진을 읽고 있습니다...")
-    
-    ocr_request_json = {
-        'images': [{'format': 'jpg', 'name': 'demo'}],
-        'requestId': str(uuid.uuid4()),
-        'version': 'V2',
-        'timestamp': int(round(time.time() * 1000))
+def call_chatgpt(prompt):
+    """OpenAI API를 호출하는 깔끔한 전용 함수"""
+    url = "https://api.openai.com/v1/chat/completions"
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {OPENAI_API_KEY}"
     }
-    payload = {'message': json.dumps(ocr_request_json).encode('UTF-8')}
+    payload = {
+        "model": "gpt-4o-mini", # 3.5보다 똑똑하고 저렴한 최신 가성비 모델!
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.2 # 헛소리 안 하고 일관성 있게 대답하도록 낮게 설정
+    }
+    
+    response = requests.post(url, headers=headers, json=payload)
+    
+    if response.status_code == 200:
+        return response.json()['choices'][0]['message']['content']
+    else:
+        print(f"❌ ChatGPT 에러 발생: {response.text}")
+        return None
+
+# ==========================================
+# 🚀 PillMate 메인 파이프라인 (ChatGPT 유료 에디션)
+# ==========================================
+def main():
+    print("=" * 60)
+    print("💊 PillMate Core Engine (ChatGPT PRO 에디션)")
+    print("=" * 60)
+    
+    # --------------------------------------------------
+    # 🔄 [1단계] 네이버 클로바 OCR
+    # --------------------------------------------------
+    print("\n🔄 [1단계] 네이버 클로바 OCR이 사진을 읽고 있습니다...")
+    ocr_request_json = {'images': [{'format': 'jpg', 'name': 'demo'}], 'requestId': str(uuid.uuid4()), 'version': 'V2', 'timestamp': int(round(time.time() * 1000))}
     
     try:
         files = [('file', open(IMAGE_PATH, 'rb'))]
     except FileNotFoundError:
-        print(f"❌ '{IMAGE_PATH}' 파일을 찾을 수 없습니다. 폴더에 사진 파일이 있는지 확인해주세요!")
+        print(f"❌ '{IMAGE_PATH}' 파일을 찾을 수 없습니다.")
         return
         
-    headers = {'X-OCR-SECRET': CLOVA_SECRET}
-    
-    ocr_response = requests.post(CLOVA_URL, headers=headers, data=payload, files=files)
+    ocr_response = requests.post(CLOVA_URL, headers={'X-OCR-SECRET': CLOVA_SECRET}, data={'message': json.dumps(ocr_request_json).encode('UTF-8')}, files=files)
     
     if ocr_response.status_code != 200:
-        print("❌ OCR 실패:", ocr_response.text)
-        return
+        return print("❌ OCR 통신 실패")
 
     ocr_data = ocr_response.json()
-    extracted_text = ""
-    for field in ocr_data['images'][0]['fields']:
-        extracted_text += field['inferText'] + " "
-        
-    print(f"✔️ OCR 추출 완료 (총 {len(extracted_text)}자)")
+    extracted_text = "".join([field['inferText'] + " " for field in ocr_data['images'][0]['fields']])
+    print(f"✔️ OCR 추출 완료 (총 {len(extracted_text)}자 확보)")
 
-
-    print("\n--------------------------------------------------")
-    print("🧠 [2단계] AI 거름망(Gemini) 세팅 중... (자동 탐색 기능 작동) 🔍")
-    
-    # 🎯 [핵심] 구글 서버에 "현재 내 키로 쓸 수 있는 모델 목록"을 직접 물어봅니다!
-    models_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
-    models_resp = requests.get(models_url)
-    
-    if models_resp.status_code != 200:
-        print("❌ Gemini 모델 목록 조회 실패:", models_resp.text)
-        return
-        
-    models_data = models_resp.json()
-    
-    # generateContent(텍스트 생성) 기능이 있는 모델만 싹 걸러내기
-    valid_models = []
-    for m in models_data.get('models', []):
-        if 'generateContent' in m.get('supportedGenerationMethods', []):
-            valid_models.append(m['name'])
-            
-    if not valid_models:
-        print("❌ 현재 API 키로 사용할 수 있는 Gemini 모델이 아예 없습니다. 구글 AI Studio에서 새 키를 발급받으셔야 합니다.")
-        return
-        
-    # 걸러진 목록 중 가장 안정적인 모델 알아서 선택 (flash -> pro -> 아무거나)
-    target_model = valid_models[0]
-    for m in valid_models:
-        if 'gemini-1.5-flash' in m:
-            target_model = m
-            break
-        elif 'gemini-1.0-pro' in m:
-            target_model = m
-            
-    print(f"✔️ 내 계정에 딱 맞는 모델 자동 선택됨: [{target_model}]")
-    print("🧠 AI가 쓰레기 데이터를 버리고 '약 이름'만 골라냅니다...")
-
-    prompt = f"""
-    다음 텍스트는 사용자가 찍은 약봉투/처방전 사진에서 추출한 글자들입니다.
-    이 중에서 불필요한 정보(날짜, 병원 이름, 주소, 와이파이, 복용법 등)는 모두 버리고,
-    오직 '약 이름'만 추출해서 파이썬 리스트(배열) 형태로 대답해주세요.
+    # --------------------------------------------------
+    # 🧠 [2단계] ChatGPT: 약 이름 추출
+    # --------------------------------------------------
+    print("\n🧠 [2단계] ChatGPT가 약 이름을 골라내고 있습니다...")
+    prompt_extract = f"""
+    처방전 텍스트에서 불필요한 정보(날짜, 병원 등) 및 용량(5mg 등)은 빼고 오직 순수 '약 이름'만 추출해서 파이썬 리스트(배열)로 주세요.
     예시: ["타이레놀정", "아목시실린캡슐"]
-    절대 다른 설명은 붙이지 말고 리스트만 출력하세요.
+    절대 다른 설명은 붙이지 마세요.
     
     텍스트: {extracted_text}
     """
     
-    # 자동 선택된 모델로 명령 전송!
-    gemini_url = f"https://generativelanguage.googleapis.com/v1beta/{target_model}:generateContent?key={GEMINI_API_KEY}"
-    gemini_payload = {
-        "contents": [{"parts": [{"text": prompt}]}]
-    }
+    ai_text = call_chatgpt(prompt_extract)
     
-    gemini_response = requests.post(gemini_url, headers={"Content-Type": "application/json"}, json=gemini_payload)
-    
-    if gemini_response.status_code == 200:
-        gemini_data = gemini_response.json()
-        ai_text = gemini_data['candidates'][0]['content']['parts'][0]['text']
+    if not ai_text:
+        return print("❌ 약 이름 추출 실패. 프로그램을 종료합니다.")
         
-        try:
-            clean_text = ai_text.replace('```json', '').replace('```python', '').replace('```', '').strip()
-            drug_list = json.loads(clean_text)
-            print(f"✔️ AI 추출 성공! 찾은 약 목록: {drug_list}")
-        except Exception as e:
-            print(f"❌ AI 답변 해석 실패: {ai_text}")
-            return
-    else:
-        print(f"❌ Gemini 통신 에러: {gemini_response.text}")
-        return
+    # JSON 파싱 (ChatGPT는 말을 잘 들어서 예쁘게 줍니다)
+    clean_text = ai_text.replace('```json', '').replace('```python', '').replace('```', '').strip()
+    drug_list = json.loads(clean_text)
+    print(f"✔️ ChatGPT 추출 성공! 목록: {drug_list}")
 
-
-    print("\n--------------------------------------------------")
-    print("📡 [3단계] 추출된 약 이름으로 식약처 DB를 털어옵니다...")
+    # --------------------------------------------------
+    # 📡 [3 & 4단계] 식약처 데이터 조회 및 ChatGPT 요약
+    # --------------------------------------------------
+    print("\n📡 [3단계] 식약처 데이터 조회 및 요약 진행...")
+    drug_url = 'https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService07/getDrugPrdtPrmsnInq07'
     
-    drug_url = "http://apis.data.go.kr/1471000/DrbEasyDrugInfoService/getDrbEasyDrugList"
-    
-    # 만약 영수증을 넣어서 약 이름이 안 나왔다면 여기서 스톱!
-    if not drug_list:
-        print("  ❌ AI가 사진에서 약 이름을 찾지 못했습니다. (진짜 약봉투 사진이 맞는지 확인해주세요!)")
-        return
-        
     for drug_name in drug_list:
-        print(f"\n🔍 검색 중: {drug_name}")
-        params = {
-            "serviceKey": DRUG_API_KEY,
-            "itemName": drug_name,
-            "type": "json"
-        }
+        print(f"\n=========================================")
+        print(f"🔍 타겟: [ {drug_name} ]")
         
+        params = {"serviceKey": DRUG_API_KEY, "item_name": drug_name, "type": "json"}
         drug_response = requests.get(drug_url, params=params)
         
         if drug_response.status_code == 200:
-            drug_data = drug_response.json()
-            if drug_data['body']['totalCount'] > 0:
-                item = drug_data['body']['items'][0]
-                print(f"  ✅ [효능] {item.get('efcyQesitm', '정보 없음').strip()[:50]}...") 
-                print(f"  ⚠️ [주의] {item.get('atpnQesitm', '정보 없음').strip()[:50]}...")
-            else:
-                print("  ❌ 식약처 DB에 해당 약품 데이터가 없습니다.")
+            try:
+                items = drug_response.json().get('body', {}).get('items', [])
+                if items and len(items) > 0:
+                    item = items[0]
+                    raw_ee = item.get('EE_DOC_DATA')
+                    raw_nb = item.get('NB_DOC_DATA')
+                    ee_data = raw_ee.replace('\n', ' ') if raw_ee else '정보 없음'
+                    nb_data = raw_nb.replace('\n', ' ') if raw_nb else '정보 없음'
+                    
+                    if ee_data != '정보 없음':
+                        print(f"    ✨ 식약처 전문 데이터를 ChatGPT가 일반인 맞춤 요약 중...")
+                        prompt_summary = f"""
+                        당신은 친절한 약사입니다. 아래는 식약처의 전문 의약품 정보입니다.
+                        일반인이 이해하기 쉽도록, 전문 용어를 풀어서 핵심만 아주 짧게 요약해주세요.
+                        
+                        [약 이름]: {drug_name}
+                        [효능 효과]: {ee_data[:500]} 
+                        [주의 사항]: {nb_data[:500]}
+                        
+                        아래 양식에 맞춰서 대답해주세요:
+                        ✅ 어떤 약인가요?: (1~2문장으로 쉽게)
+                        ⚠️ 주의할 점은요?: (가장 중요한 부작용이나 금기사항 1~2문장)
+                        """
+                        print(f"\n{call_chatgpt(prompt_summary)}")
+                    else:
+                        print(f"    ⚠️ [식약처 원본 효능 데이터가 비어있음]")
+                        print(f"    👉 주성분: {item.get('MAIN_ITEM_INGR', '정보 없음')}")
+                else:
+                    print(f"    ❌ 식약처 DB에 '{drug_name}' 등록 정보가 없습니다.")
+            except Exception as e:
+                print(f"    ❌ 데이터 파싱 에러: {e}")
         else:
-            print(f"  ❌ API 연결 에러: {drug_response.status_code}")
+            print(f"    ❌ 식약처 API 서버 에러")
 
-    print("\n🎉 모든 파이프라인(3단 로직)이 성공적으로 끝났습니다!")
+    print("\n" + "=" * 60)
+    print("🎉 PillMate PRO 파이프라인 종료!")
 
 if __name__ == "__main__":
     main()

@@ -4,13 +4,14 @@ import uuid
 import time
 
 # ==========================================
-#환경 변수 및 API 키 세팅
+# 🔑 환경 변수 및 API 키 세팅
 # ==========================================
 CLOVA_URL = "https://594h3g77j7.apigw.ntruss.com/custom/v1/51476/672f44131c4151b762e1a4d59ac058073274c863909008222e84adeb33649692/general"
-CLOVA_SECRET = "ocr api"
-DRUG_API_KEY = "허가정보 api"
+CLOVA_SECRET = "VFVObndnc0F0UlhncHJqd1JxWWNOYlRSZmpGWEtTUUg="
+DRUG_API_KEY = "2b1be0228135f830b71aa6ed8aa09eaf49c270de382b5e5eb85d9cead6c45a3b"
 
-OPENAI_API_KEY = "openai api"
+# 발급받으신 OpenAI 유료 키
+OPENAI_API_KEY = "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"
 
 IMAGE_PATH = "sample2.jpg"
 
@@ -25,9 +26,9 @@ def call_chatgpt(prompt):
         "Authorization": f"Bearer {OPENAI_API_KEY}"
     }
     payload = {
-        "model": "gpt-4o-mini", # 3.5보다 똑똑하고 저렴한 최신 가성비 모델!
+        "model": "gpt-4o-mini", 
         "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0.2 # 헛소리 안 하고 일관성 있게 대답하도록 낮게 설정
+        "temperature": 0.2 
     }
     
     response = requests.post(url, headers=headers, json=payload)
@@ -61,7 +62,8 @@ def main():
     ocr_response = requests.post(CLOVA_URL, headers={'X-OCR-SECRET': CLOVA_SECRET}, data={'message': json.dumps(ocr_request_json).encode('UTF-8')}, files=files)
     
     if ocr_response.status_code != 200:
-        return print("❌ OCR 통신 실패")
+        print("❌ OCR 통신 실패")
+        return
 
     ocr_data = ocr_response.json()
     extracted_text = "".join([field['inferText'] + " " for field in ocr_data['images'][0]['fields']])
@@ -82,9 +84,10 @@ def main():
     ai_text = call_chatgpt(prompt_extract)
     
     if not ai_text:
-        return print("❌ 약 이름 추출 실패. 프로그램을 종료합니다.")
+        print("❌ 약 이름 추출 실패. 프로그램을 종료합니다.")
+        return
         
-    # JSON 파싱 (ChatGPT는 말을 잘 들어서 예쁘게 줍니다)
+    # JSON 파싱
     clean_text = ai_text.replace('```json', '').replace('```python', '').replace('```', '').strip()
     drug_list = json.loads(clean_text)
     print(f"✔️ ChatGPT 추출 성공! 목록: {drug_list}")
@@ -99,7 +102,9 @@ def main():
         print(f"\n=========================================")
         print(f"🔍 타겟: [ {drug_name} ]")
         
-        params = {"serviceKey": DRUG_API_KEY, "item_name": drug_name, "type": "json"}
+        # 공백 제거로 검색 확률 높이기
+        search_name = drug_name.replace(" ", "")
+        params = {"serviceKey": DRUG_API_KEY, "item_name": search_name, "type": "json"}
         drug_response = requests.get(drug_url, params=params)
         
         if drug_response.status_code == 200:
@@ -130,8 +135,33 @@ def main():
                     else:
                         print(f"    ⚠️ [식약처 원본 효능 데이터가 비어있음]")
                         print(f"    👉 주성분: {item.get('MAIN_ITEM_INGR', '정보 없음')}")
+                        print(f"    🚑 식약처 데이터가 부족하여 AI 약사에게 직접 물어봅니다...")
+                        
+                        prompt_backup = f"""
+                        당신은 전문 약사입니다. 식약처 DB에 아래 약의 정보가 부족합니다.
+                        일반인이 이해하기 쉽도록 이 약이 어떤 약인지 3줄로 요약해 주세요.
+                        
+                        [약 이름]: {drug_name}
+                        
+                        ✅ 어떤 약인가요?: (1~2문장으로 쉽게)
+                        ⚠️ 주의할 점은요?: (가장 중요한 부작용이나 금기사항 1~2문장)
+                        """
+                        print(f"\n{call_chatgpt(prompt_backup)}")
+
                 else:
                     print(f"    ❌ 식약처 DB에 '{drug_name}' 등록 정보가 없습니다.")
+                    print(f"    🚑 식약처에 아예 등록되지 않아 AI 약사에게 직접 물어봅니다...")
+                    
+                    prompt_backup = f"""
+                    당신은 전문 약사입니다. 식약처 DB에 아래 약의 정보가 없거나 부족합니다.
+                    당신의 지식을 바탕으로 일반인이 이해하기 쉽도록 이 약이 어떤 약인지 3줄로 요약해 주세요.
+                    
+                    [약 이름]: {drug_name}
+                    
+                    ✅ 어떤 약인가요?: (1~2문장으로 쉽게)
+                    ⚠️ 주의할 점은요?: (가장 중요한 부작용이나 금기사항 1~2문장)
+                    """
+                    print(f"\n{call_chatgpt(prompt_backup)}")
             except Exception as e:
                 print(f"    ❌ 데이터 파싱 에러: {e}")
         else:
@@ -140,5 +170,8 @@ def main():
     print("\n" + "=" * 60)
     print("🎉 PillMate PRO 파이프라인 종료!")
 
+# ==========================================
+# 🚀 파이썬 실행 버튼 (이 줄이 없으면 코드가 돌지 않습니다!)
+# ==========================================
 if __name__ == "__main__":
     main()

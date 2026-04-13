@@ -7,11 +7,11 @@ import time
 # 🔑 환경 변수 및 API 키 세팅
 # ==========================================
 CLOVA_URL = "https://594h3g77j7.apigw.ntruss.com/custom/v1/51476/672f44131c4151b762e1a4d59ac058073274c863909008222e84adeb33649692/general"
-CLOVA_SECRET = "VFVObndnc0F0UlhncHJqd1JxWWNOYlRSZmpGWEtTUUg="
-DRUG_API_KEY = "2b1be0228135f830b71aa6ed8aa09eaf49c270de382b5e5eb85d9cead6c45a3b"
+CLOVA_SECRET = "클로바 키"
+DRUG_API_KEY = "허가정보 키"
 
 # 발급받으신 OpenAI 유료 키
-OPENAI_API_KEY = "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"
+OPENAI_API_KEY = "OpenAI 키"
 
 IMAGE_PATH = "sample2.jpg"
 

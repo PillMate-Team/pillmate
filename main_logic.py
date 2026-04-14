@@ -2,18 +2,54 @@ import requests
 import json
 import uuid
 import time
+import pymysql  # DB 연동을 위해 추가된 라이브러리
 
 # ==========================================
 # 🔑 환경 변수 및 API 키 세팅
 # ==========================================
 CLOVA_URL = "https://594h3g77j7.apigw.ntruss.com/custom/v1/51476/672f44131c4151b762e1a4d59ac058073274c863909008222e84adeb33649692/general"
-CLOVA_SECRET = "클로바 키"
-DRUG_API_KEY = "허가정보 키"
-
-# 발급받으신 OpenAI 유료 키
-OPENAI_API_KEY = "OpenAI 키"
-
+CLOVA_SECRET = "클로바키"    
+DRUG_API_KEY = "약 키"    
+OPENAI_API_KEY = "OpenAI 키"   
 IMAGE_PATH = "sample2.jpg"
+
+# ==========================================
+# 💾 데이터베이스 저장 함수
+# ==========================================
+def save_pill_to_db(drug_name, summary_text):
+    """분석된 결과를 MySQL에 저장하는 함수"""
+    try:
+        db = pymysql.connect(
+            host='localhost',
+            user='root',         
+            password='0000', 
+            db='pillmate_db',    
+            charset='utf8mb4'
+        )
+        
+        with db.cursor() as cursor:
+            # 2. ChatGPT 결과 파싱 (✅ 와 ⚠️ 기준으로 자르기)
+            parts = summary_text.split('⚠️ 주의할 점은요?:')
+            efficacy = parts[0].replace('✅ 어떤 약인가요?:', '').strip()
+            warning = parts[1].strip() if len(parts) > 1 else ""
+
+            # 3. SQL 실행
+            sql = """
+            INSERT INTO user_pills (drug_name, efficacy, warning)
+            VALUES (%s, %s, %s)
+            """
+            cursor.execute(sql, (drug_name, efficacy, warning))
+            
+        db.commit()
+        print(f"    💾 [DB 저장 완료] {drug_name} 내 약통에 쏙 넣었습니다!")
+    except Exception as e:
+        print(f"    ❌ [DB 저장 에러] {e}")
+        # 에러가 나더라도 프로그램이 멈추지 않게 롤백 처리
+        if 'db' in locals() and db.open:
+            db.rollback()
+    finally:
+        if 'db' in locals() and db.open:
+            db.close()
 
 # ==========================================
 # 🛠️ ChatGPT 전용 호출 함수
@@ -40,11 +76,11 @@ def call_chatgpt(prompt):
         return None
 
 # ==========================================
-# 🚀 PillMate 메인 파이프라인 (ChatGPT 유료 에디션)
+# 🚀 PillMate 메인 파이프라인
 # ==========================================
 def main():
     print("=" * 60)
-    print("💊 PillMate Core Engine (ChatGPT PRO 에디션)")
+    print("💊 PillMate Core Engine (ChatGPT + DB 연동 에디션)")
     print("=" * 60)
     
     # --------------------------------------------------
@@ -93,9 +129,9 @@ def main():
     print(f"✔️ ChatGPT 추출 성공! 목록: {drug_list}")
 
     # --------------------------------------------------
-    # 📡 [3 & 4단계] 식약처 데이터 조회 및 ChatGPT 요약
+    # 📡 [3 & 4단계] 식약처 데이터 조회, AI 요약 및 DB 저장
     # --------------------------------------------------
-    print("\n📡 [3단계] 식약처 데이터 조회 및 요약 진행...")
+    print("\n📡 [3단계] 약물 정보 분석 및 DB 저장 시작...")
     drug_url = 'https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService07/getDrugPrdtPrmsnInq07'
     
     for drug_name in drug_list:
@@ -106,6 +142,8 @@ def main():
         search_name = drug_name.replace(" ", "")
         params = {"serviceKey": DRUG_API_KEY, "item_name": search_name, "type": "json"}
         drug_response = requests.get(drug_url, params=params)
+        
+        final_summary = "" # 최종 요약본을 담을 빈 그릇
         
         if drug_response.status_code == 200:
             try:
@@ -118,7 +156,7 @@ def main():
                     nb_data = raw_nb.replace('\n', ' ') if raw_nb else '정보 없음'
                     
                     if ee_data != '정보 없음':
-                        print(f"    ✨ 식약처 전문 데이터를 ChatGPT가 일반인 맞춤 요약 중...")
+                        print(f"    ✨ 식약처 데이터를 ChatGPT가 요약 중...")
                         prompt_summary = f"""
                         당신은 친절한 약사입니다. 아래는 식약처의 전문 의약품 정보입니다.
                         일반인이 이해하기 쉽도록, 전문 용어를 풀어서 핵심만 아주 짧게 요약해주세요.
@@ -131,12 +169,9 @@ def main():
                         ✅ 어떤 약인가요?: (1~2문장으로 쉽게)
                         ⚠️ 주의할 점은요?: (가장 중요한 부작용이나 금기사항 1~2문장)
                         """
-                        print(f"\n{call_chatgpt(prompt_summary)}")
+                        final_summary = call_chatgpt(prompt_summary)
                     else:
-                        print(f"    ⚠️ [식약처 원본 효능 데이터가 비어있음]")
-                        print(f"    👉 주성분: {item.get('MAIN_ITEM_INGR', '정보 없음')}")
-                        print(f"    🚑 식약처 데이터가 부족하여 AI 약사에게 직접 물어봅니다...")
-                        
+                        print(f"    ⚠️ [식약처 원본 효능 비어있음] AI 약사 등판...")
                         prompt_backup = f"""
                         당신은 전문 약사입니다. 식약처 DB에 아래 약의 정보가 부족합니다.
                         일반인이 이해하기 쉽도록 이 약이 어떤 약인지 3줄로 요약해 주세요.
@@ -146,12 +181,10 @@ def main():
                         ✅ 어떤 약인가요?: (1~2문장으로 쉽게)
                         ⚠️ 주의할 점은요?: (가장 중요한 부작용이나 금기사항 1~2문장)
                         """
-                        print(f"\n{call_chatgpt(prompt_backup)}")
+                        final_summary = call_chatgpt(prompt_backup)
 
                 else:
-                    print(f"    ❌ 식약처 DB에 '{drug_name}' 등록 정보가 없습니다.")
-                    print(f"    🚑 식약처에 아예 등록되지 않아 AI 약사에게 직접 물어봅니다...")
-                    
+                    print(f"    ❌ 식약처 DB에 정보 없음. AI 약사 등판...")
                     prompt_backup = f"""
                     당신은 전문 약사입니다. 식약처 DB에 아래 약의 정보가 없거나 부족합니다.
                     당신의 지식을 바탕으로 일반인이 이해하기 쉽도록 이 약이 어떤 약인지 3줄로 요약해 주세요.
@@ -161,17 +194,24 @@ def main():
                     ✅ 어떤 약인가요?: (1~2문장으로 쉽게)
                     ⚠️ 주의할 점은요?: (가장 중요한 부작용이나 금기사항 1~2문장)
                     """
-                    print(f"\n{call_chatgpt(prompt_backup)}")
+                    final_summary = call_chatgpt(prompt_backup)
             except Exception as e:
                 print(f"    ❌ 데이터 파싱 에러: {e}")
         else:
             print(f"    ❌ 식약처 API 서버 에러")
 
+        # ==========================================
+        # 💾 [핵심!] 결과가 나왔다면 출력하고 DB에 저장!
+        # ==========================================
+        if final_summary:
+            print(f"\n{final_summary}")
+            save_pill_to_db(drug_name, final_summary)
+
     print("\n" + "=" * 60)
     print("🎉 PillMate PRO 파이프라인 종료!")
 
 # ==========================================
-# 🚀 파이썬 실행 버튼 (이 줄이 없으면 코드가 돌지 않습니다!)
+# 🚀 파이썬 실행 버튼
 # ==========================================
 if __name__ == "__main__":
     main()

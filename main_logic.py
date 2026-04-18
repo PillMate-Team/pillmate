@@ -11,29 +11,29 @@ CLOVA_URL = "https://594h3g77j7.apigw.ntruss.com/custom/v1/51476/672f44131c4151b
 CLOVA_SECRET = "VFVObndnc0F0UlhncHJqd1JxWWNOYlRSZmpGWEtTUUg="    
 DRUG_API_KEY = "2b1be0228135f830b71aa6ed8aa09eaf49c270de382b5e5eb85d9cead6c45a3b"    
 OPENAI_API_KEY = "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"   
-IMAGE_PATH = r"C:\Users\soomin\Desktop\대학\2026-4-1\종설\pillmate\sample2.jpg"
+IMAGE_PATH = "C:\\Users\\plppl\\OneDrive\\바탕 화면\\4-1\\종합설계\\api test\\sample2.jpg"
 
 # ==========================================
 # 💾 데이터베이스 저장 함수
 # ==========================================
 def save_pill_to_db(drug_name, summary_text):
-    """분석된 결과를 MySQL에 저장하는 함수"""
+    """분석된 결과를 클라우드 MySQL(AWS RDS)에 저장하는 함수"""
     try:
         db = pymysql.connect(
-            host='localhost',
-            user='root',         
-            password='0000', 
-            db='pillmate_db',    
-            charset='utf8mb4'
+            host='pillmate-db.cpsymkuu20q8.eu-north-1.rds.amazonaws.com', # ⬅️ AWS 엔드포인트
+            user='ansekals1',                                            # ⬅️ 아이디
+            password='eOONPtZjxK1mpHRNBLWs',                             # ⬅️ 비밀번호
+            db='pillmate_db',                                            # ⬅️ DB 이름 (RDS 만들 때 지정한 이름)
+            charset='utf8mb4',
+            port=3306
         )
         
         with db.cursor() as cursor:
-            # 2. ChatGPT 결과 파싱 (✅ 와 ⚠️ 기준으로 자르기)
+            # (이하 SQL 파싱 및 INSERT 로직은 기존과 100% 동일하게 두시면 됩니다!)
             parts = summary_text.split('⚠️ 주의할 점은요?:')
             efficacy = parts[0].replace('✅ 어떤 약인가요?:', '').strip()
             warning = parts[1].strip() if len(parts) > 1 else ""
 
-            # 3. SQL 실행
             sql = """
             INSERT INTO user_pills (drug_name, efficacy, warning)
             VALUES (%s, %s, %s)
@@ -41,10 +41,10 @@ def save_pill_to_db(drug_name, summary_text):
             cursor.execute(sql, (drug_name, efficacy, warning))
             
         db.commit()
-        print(f"    💾 [DB 저장 완료] {drug_name} 내 약통에 쏙 넣었습니다!")
+        print(f"    ☁️ [클라우드 DB 저장 완료] {drug_name} 내 약통에 쏙 넣었습니다!")
+        
     except Exception as e:
-        print(f"    ❌ [DB 저장 에러] {e}")
-        # 에러가 나더라도 프로그램이 멈추지 않게 롤백 처리
+        print(f"    ❌ [클라우드 DB 저장 에러] {e}")
         if 'db' in locals() and db.open:
             db.rollback()
     finally:

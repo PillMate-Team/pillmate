@@ -8,10 +8,10 @@ import pymysql  # DB 연동을 위해 추가된 라이브러리
 # 🔑 환경 변수 및 API 키 세팅
 # ==========================================
 CLOVA_URL = "https://594h3g77j7.apigw.ntruss.com/custom/v1/51476/672f44131c4151b762e1a4d59ac058073274c863909008222e84adeb33649692/general"
-CLOVA_SECRET = "클로바키"    
-DRUG_API_KEY = "약 키"    
-OPENAI_API_KEY = "OpenAI 키"   
-IMAGE_PATH = "sample2.jpg"
+CLOVA_SECRET = "VFVObndnc0F0UlhncHJqd1JxWWNOYlRSZmpGWEtTUUg="    
+DRUG_API_KEY = "2b1be0228135f830b71aa6ed8aa09eaf49c270de382b5e5eb85d9cead6c45a3b"    
+OPENAI_API_KEY = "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"   
+IMAGE_PATH = r"C:\Users\soomin\Desktop\대학\2026-4-1\종설\pillmate\sample2.jpg"
 
 # ==========================================
 # 💾 데이터베이스 저장 함수
@@ -132,7 +132,7 @@ def main():
     # 📡 [3 & 4단계] 식약처 데이터 조회, AI 요약 및 DB 저장
     # --------------------------------------------------
     print("\n📡 [3단계] 약물 정보 분석 및 DB 저장 시작...")
-    drug_url = 'https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService07/getDrugPrdtPrmsnInq07'
+    drug_url = 'https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService07/getDrugPrdtPrmsnDtlInq06'
     
     for drug_name in drug_list:
         print(f"\n=========================================")
@@ -150,11 +150,44 @@ def main():
                 items = drug_response.json().get('body', {}).get('items', [])
                 if items and len(items) > 0:
                     item = items[0]
+                    # ① 기본 정보
+                    item_name = item.get('ITEM_NAME', '정보 없음')
+                    entp_name = item.get('ENTP_NAME', '정보 없음')
+                    chart = item.get('CHART', '정보 없음')
+                    etc_otc = item.get('ETC_OTC_CODE', '정보 없음')
+
+                    # ② 효능
                     raw_ee = item.get('EE_DOC_DATA')
-                    raw_nb = item.get('NB_DOC_DATA')
                     ee_data = raw_ee.replace('\n', ' ') if raw_ee else '정보 없음'
+
+                    # ③ 용법
+                    raw_ud = item.get('UD_DOC_DATA')
+                    ud_data = raw_ud.replace('\n', ' ') if raw_ud else '정보 없음'
+
+                    # ④ 주의사항
+                    raw_nb = item.get('NB_DOC_DATA')
                     nb_data = raw_nb.replace('\n', ' ') if raw_nb else '정보 없음'
+
+                    # ⑤ 보관방법
+                    storage = item.get('STORAGE_METHOD', '정보 없음')      
                     
+                    # ⑥ 품목 고유 번호 (DUR 연동 시 필요)
+                    item_seq = item.get('ITEM_SEQ', None) 
+                    
+                    # 결과값 출력
+                    print(f"\n    ── 📋 식약처 원본 데이터 ──────────────")
+                    print(f"    약품명     : {item_name}")
+                    print(f"    제조사     : {entp_name}")
+                    print(f"    제형       : {chart}")
+                    print(f"    구분       : {etc_otc}")
+                    print(f"    보관방법   : {storage}")
+                    print(f"    품목일련번호: {item_seq if item_seq else '없음'}")
+                    print(f"    효능·효과  : {ee_data[:300]}{'...' if len(ee_data) > 300 else ''}")
+                    print(f"    주의사항   : {nb_data[:300]}{'...' if len(nb_data) > 300 else ''}")
+                    print(f"    ────────────────────────────────────────")
+
+
+                    # 만약 정보 없으면             
                     if ee_data != '정보 없음':
                         print(f"    ✨ 식약처 데이터를 ChatGPT가 요약 중...")
                         prompt_summary = f"""

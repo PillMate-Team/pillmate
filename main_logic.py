@@ -11,38 +11,60 @@ CLOVA_URL = "https://594h3g77j7.apigw.ntruss.com/custom/v1/51476/672f44131c4151b
 CLOVA_SECRET = "VFVObndnc0F0UlhncHJqd1JxWWNOYlRSZmpGWEtTUUg="    
 DRUG_API_KEY = "2b1be0228135f830b71aa6ed8aa09eaf49c270de382b5e5eb85d9cead6c45a3b"    
 OPENAI_API_KEY = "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"   
-IMAGE_PATH = "C:\\Users\\plppl\\OneDrive\\바탕 화면\\4-1\\종합설계\\api test\\sample2.jpg"
+IMAGE_PATH = "sample2.jpg"
 
 # ==========================================
 # 💾 데이터베이스 저장 함수
 # ==========================================
-def save_pill_to_db(drug_name, summary_text):
-    """분석된 결과를 클라우드 MySQL(AWS RDS)에 저장하는 함수"""
+def save_pill_to_db(user_id, item_seq, drug_name, summary_text):
+    """정규화된 클라우드 DB(medications, pill_boxes)에 데이터를 분배하여 저장하는 함수"""
+    
+    # 만약 식약처에서 번호를 못 받아왔다면, 임시 번호(이름)라도 넣어서 에러 방지
+    if not item_seq:
+        item_seq = f"UNKNOWN_{drug_name}" 
+
     try:
         db = pymysql.connect(
-            host='pillmate-db.cpsymkuu20q8.eu-north-1.rds.amazonaws.com', # ⬅️ AWS 엔드포인트
-            user='ansekals1',                                            # ⬅️ 아이디
-            password='eOONPtZjxK1mpHRNBLWs',                             # ⬅️ 비밀번호
-            db='pillmate_db',                                            # ⬅️ DB 이름 (RDS 만들 때 지정한 이름)
+            host='pillmate-db.cpsymkuu20q8.eu-north-1.rds.amazonaws.com', 
+            user='ansekals1',                                            
+            password='eOONPtZjxK1mpHRNBLWs', 
+            db='pillmate_db',                                            
             charset='utf8mb4',
             port=3306
         )
         
         with db.cursor() as cursor:
-            # (이하 SQL 파싱 및 INSERT 로직은 기존과 100% 동일하게 두시면 됩니다!)
+            # 1. ChatGPT 결과 파싱
             parts = summary_text.split('⚠️ 주의할 점은요?:')
             efficacy = parts[0].replace('✅ 어떤 약인가요?:', '').strip()
             warning = parts[1].strip() if len(parts) > 1 else ""
 
-            sql = """
-            INSERT INTO user_pills (drug_name, efficacy, warning)
-            VALUES (%s, %s, %s)
+            # ==========================================
+            # 🚀 [핵심 1] 약품 사전(medications)에 약 정보 넣기
+            # INSERT IGNORE: 이미 사전에 있는 약이면 에러 없이 부드럽게 패스!
+            # ==========================================
+            sql_medication = """
+            INSERT IGNORE INTO medications (item_seq, drug_name, efficacy, warning)
+            VALUES (%s, %s, %s, %s)
             """
-            cursor.execute(sql, (drug_name, efficacy, warning))
+            cursor.execute(sql_medication, (item_seq, drug_name, efficacy, warning))
+
+            # ==========================================
+            # 🚀 [핵심 2] 내 약통(pill_boxes)에 사용자와 약품 연결하기
+            # ==========================================
+            sql_pill_box = """
+            INSERT INTO pill_boxes (user_id, item_seq)
+            VALUES (%s, %s)
+            """
+            cursor.execute(sql_pill_box, (user_id, item_seq))
             
         db.commit()
-        print(f"    ☁️ [클라우드 DB 저장 완료] {drug_name} 내 약통에 쏙 넣었습니다!")
+        print(f"    ☁️ [클라우드 DB 저장 완료] '{drug_name}' (주민번호: {item_seq}) 약통에 쏙 넣었습니다!")
         
+    except pymysql.err.IntegrityError as e:
+        print(f"    ⚠️ [DB 참조 에러] user_id가 users 테이블에 없거나 데이터가 꼬였습니다: {e}")
+        if 'db' in locals() and db.open:
+            db.rollback()
     except Exception as e:
         print(f"    ❌ [클라우드 DB 저장 에러] {e}")
         if 'db' in locals() and db.open:
@@ -236,9 +258,15 @@ def main():
         # ==========================================
         # 💾 [핵심!] 결과가 나왔다면 출력하고 DB에 저장!
         # ==========================================
+        # (바꿀 코드)
         if final_summary:
             print(f"\n{final_summary}")
-            save_pill_to_db(drug_name, final_summary)
+            
+            # 테스트용 가짜 유저 아이디 (나중에 진짜 로그인 기능 붙이면 바꿀 예정)
+            current_user = "test_user" 
+            
+            # 아까 식약처 API 응답에서 뽑아둔 item_seq를 같이 넘겨줍니다!
+            save_pill_to_db(current_user, item_seq, drug_name, final_summary)
 
     print("\n" + "=" * 60)
     print("🎉 PillMate PRO 파이프라인 종료!")

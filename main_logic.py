@@ -50,16 +50,26 @@ def save_pill_to_db(user_id, item_seq, drug_name, summary_text):
             cursor.execute(sql_medication, (item_seq, drug_name, efficacy, warning))
 
             # ==========================================
-            # 🚀 [핵심 2] 내 약통(pill_boxes)에 사용자와 약품 연결하기
+            # 🚀 [핵심 2] 내 약통(pill_boxes) 중복 검사 및 연결하기
             # ==========================================
-            sql_pill_box = """
-            INSERT INTO pill_boxes (user_id, item_seq)
-            VALUES (%s, %s)
-            """
-            cursor.execute(sql_pill_box, (user_id, item_seq))
+            # ① 먼저 이 유저가 이 약을 이미 가지고 있는지 조회합니다.
+            check_sql = "SELECT id FROM pill_boxes WHERE user_id = %s AND item_seq = %s"
+            cursor.execute(check_sql, (user_id, item_seq))
+            existing_pill = cursor.fetchone()
+
+            # ② 검색 결과가 없을 때(새로운 약일 때)만 약통에 넣습니다!
+            if not existing_pill:
+                sql_pill_box = """
+                INSERT INTO pill_boxes (user_id, item_seq)
+                VALUES (%s, %s)
+                """
+                cursor.execute(sql_pill_box, (user_id, item_seq))
+                print(f"    ✨ [신규 등록 완료] '{drug_name}' (주민번호: {item_seq}) 약통에 쏙 넣었습니다!")
+            else:
+                # ③ 이미 있으면 넣지 않고 안내 메시지만 띄웁니다.
+                print(f"    🔄 [중복 통과] '{drug_name}'(은)는 이미 내 약통에 존재합니다. (저장 생략)")
             
         db.commit()
-        print(f"    ☁️ [클라우드 DB 저장 완료] '{drug_name}' (주민번호: {item_seq}) 약통에 쏙 넣었습니다!")
         
     except pymysql.err.IntegrityError as e:
         print(f"    ⚠️ [DB 참조 에러] user_id가 users 테이블에 없거나 데이터가 꼬였습니다: {e}")

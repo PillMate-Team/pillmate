@@ -1,46 +1,57 @@
 import requests
-from urllib.parse import unquote
 
-# 1. 인증키 설정 (unquote 사용)
-API_KEY = unquote("API 키를 넣어라")
 
-# 2. URL 수정 (DURPrdlstInfoService03 내의 getDurPrdlstInfoList03 사용)
-# 서비스명과 기능명의 숫자가 일치해야 404가 안 납니다.
-url = "http://apis.data.go.kr/1471000/DURPrdlstInfoService03/getDurPrdlstInfoList03"
+ITEM_SEQ_URL = "http://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService07/getDrugPrdtPrmsnInq07"
 
-params = {
-    "serviceKey": API_KEY,
-    "itemName": "아스피린", 
-    "type": "json",
-    "numOfRows": 5
-}
 
-print(f"📡 DUR 서버({url})에 접속 시도 중...")
+def get_item_seq_for_drug(drug_name: str, api_key: str) -> str | None:
+    params = {
+        "serviceKey": api_key,
+        "pageNo": "1",
+        "numOfRows": "3",
+        "type": "json",
+        "item_name": drug_name,
+    }
 
-try:
-    response = requests.get(url, params=params, timeout=10)
-    
-    if response.status_code == 200:
-        data = response.json()
-        items = data.get('body', {}).get('items', [])
-        
-        if items:
-            print("🎉 데이터를 성공적으로 가져왔습니다!\n")
-            for item in items:
-                print(f"💊 제품명: {item.get('ITEM_NAME')}")
-                print(f"🆔 품목기준코드: {item.get('ITEM_SEQ')}") # 이 번호를 찾으시는 거죠!
-                print(f"🏢 제약사: {item.get('ENTP_NAME')}")
-                print("-" * 30)
-        else:
-            print("❌ 검색 결과가 없습니다. 파라미터(itemName 등)를 확인하세요.")
-            # 데이터가 없을 때 서버 응답 구조 확인용
-            print(f"서버 응답: {data}")
-            
-    elif response.status_code == 404:
-        print("❌ 404 에러: 주소가 틀렸습니다. 서비스의 정확한 오퍼레이션 명칭을 확인해야 합니다.")
+    response = requests.get(ITEM_SEQ_URL, params=params, timeout=10)
+    response.raise_for_status()
+    data = response.json()
+
+    if data.get("header", {}).get("resultCode") != "00" or data.get("body", {}).get("totalCount", 0) == 0:
+        return None
+
+    items = data.get("body", {}).get("items", [])
+    if not items:
+        return None
+    return items[0].get("ITEM_SEQ")
+
+
+def get_item_codes_from_api(pill_list: list[str], api_key: str) -> dict[str, str]:
+    print("\n🔍 [1단계: 품목코드 추출] 식약처 DB에서 약 코드를 조회합니다...")
+    item_codes: dict[str, str] = {}
+
+    for drug_name in pill_list:
+        try:
+            item_seq = get_item_seq_for_drug(drug_name, api_key)
+            if item_seq:
+                item_codes[drug_name] = item_seq
+                print(f"  ✔️ {drug_name} -> 코드발견: {item_seq}")
+            else:
+                print(f"  ⚠️ {drug_name} -> 품목코드를 찾지 못했습니다.")
+        except Exception as exc:
+            print(f"  ❌ {drug_name} 검색 중 에러 발생: {exc}")
+
+    return item_codes
+
+
+if __name__ == "__main__":
+    from config import DRUG_API_KEY
+
+    sample_drug = "아스피린"
+    item_seq = get_item_seq_for_drug(sample_drug, DRUG_API_KEY)
+
+    if item_seq:
+        print(f"💊 제품명: {sample_drug}")
+        print(f"🆔 품목기준코드: {item_seq}")
     else:
-        print(f"❌ 호출 실패 (상태 코드: {response.status_code})")
-        print(f"응답 내용: {response.text}")
-
-except Exception as e:
-    print
+        print("❌ 품목코드를 찾지 못했습니다.")

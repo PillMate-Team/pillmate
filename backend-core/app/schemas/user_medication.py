@@ -2,9 +2,22 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.medication import MedicationRead
+
 
 class UserMedicationCreate(BaseModel):
     medication_id: int
+    dosage: str | None = Field(default=None, max_length=50)
+    frequency: str | None = Field(default=None, max_length=50)
+
+
+class UserMedicationCreateByItemSeq(BaseModel):
+    item_seq: str = Field(..., max_length=50)
+    dosage: str | None = Field(default=None, max_length=50)
+    frequency: str | None = Field(default=None, max_length=50)
+
+
+class UserMedicationUpdate(BaseModel):
     dosage: str | None = Field(default=None, max_length=50)
     frequency: str | None = Field(default=None, max_length=50)
 
@@ -18,3 +31,7 @@ class UserMedicationRead(BaseModel):
     dosage: str | None
     frequency: str | None
     started_at: datetime
+
+
+class UserMedicationDetailRead(UserMedicationRead):
+    medication: MedicationRead

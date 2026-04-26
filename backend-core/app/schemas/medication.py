@@ -11,6 +11,14 @@ class MedicationCreate(BaseModel):
     warning: str | None = None
 
 
+class MedicationUpdate(BaseModel):
+    item_seq: str | None = Field(default=None, max_length=50)
+    drug_name: str | None = Field(default=None, max_length=100)
+    manufacturer: str | None = Field(default=None, max_length=100)
+    efficacy: str | None = None
+    warning: str | None = None
+
+
 class MedicationRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -1,12 +1,12 @@
 import requests
-
+from config import DRUG_API_KEY
 
 DRUG_DETAIL_URL = "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService07/getDrugPrdtPrmsnDtlInq06"
 
 
-def fetch_medication_detail(drug_name: str, api_key: str) -> dict | None:
+def fetch_medication_detail(drug_name: str, DRUG_API_KEY: str) -> dict | None:
     params = {
-        "serviceKey": api_key,
+        "serviceKey": DRUG_API_KEY,
         "item_name": drug_name.replace(" ", ""),
         "type": "json",
     }

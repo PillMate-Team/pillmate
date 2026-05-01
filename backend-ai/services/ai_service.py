@@ -30,6 +30,7 @@ def extract_drug_names(extracted_text: str, api_key: str, model: str) -> list[st
     처방전 텍스트에서 불필요한 정보(날짜, 병원 등) 및 용량(5mg 등)은 빼고 오직 순수 '약 이름'만 추출해서 파이썬 리스트(배열)로 주세요.
     예시: ["타이레놀정", "아목시실린캡슐"]
     절대 다른 설명은 붙이지 마세요.
+    또한 처방전에 약과 성분이 같이 적혀있다면, 약 이름만 골라서 알려주세요.
 
     텍스트: {extracted_text}
     """
@@ -64,6 +65,47 @@ def summarize_medication(drug_name: str, efficacy: str, warning: str, api_key: s
 
         ✅ 어떤 약인가요?: (1~2문장으로 쉽게)
         ⚠️ 주의할 점은요?: (가장 중요한 부작용이나 금기사항 1~2문장)
+        """
+
+    return call_chatgpt(prompt, api_key=api_key, model=model)
+
+def dur_ai(drug_names, dur_text, item_codes, api_key, model):
+    if dur_text.strip():
+        prompt = f"""
+        당신은 복약 상담을 돕는 전문 AI 약사입니다.
+        사용자가 복용 중인 약 목록은 다음과 같습니다: {", ".join(drug_names)}
+
+        아래의 식약처 DUR 결과를 최우선 근거로 사용해,
+        약 간의 상호작용에서 위험도를 위험/주의/안전으로 판단해주세요.
+        <기준>
+        위험 : 같이 복용하면 생명에 지장
+        주의 : 같이 복용하면 부작용 우려(의학적 근거 100% 첨부)
+        안전 : 같이 복용해도 큰 문제 없음
+
+
+        [식약처 DUR 결과]
+        {dur_text}
+
+        아래 형식으로 답해주세요:
+        현재 약 조합의 위험도는 [위험/주의/안전] 중 하나입니다.
+        이유: (식약처 DUR 결과를 근거로 간략히 설명 or 의학적 근거를 항상 첨부)
+        """
+    else:
+        prompt = f"""
+        당신은 복약 상담을 돕는 전문 AI 약사입니다.
+        사용자가 복용 중인 약 목록은 다음과 같습니다: {", ".join(drug_names)}
+
+        식약처 DUR 결과가 없습니다.
+        일반적인 약물 상호작용 관점에서 위험도를 추정해주세요.
+
+        아래 형식으로 답해주세요:
+        현재 약 조합의 위험도는 [위험/주의/안전] 중 하나입니다.
+        <기준>
+        위험 : 같이 복용하면 생명에 지장
+        주의 : 같이 복용하면 부작용 우려(의학적 근거 100% 첨부)
+        안전 : 같이 복용해도 큰 문제 없음
+        
+        이유: (의학적 근거를 항상 첨부)
         """
 
     return call_chatgpt(prompt, api_key=api_key, model=model)

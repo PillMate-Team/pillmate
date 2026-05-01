@@ -14,11 +14,11 @@ from config import (
     OPENAI_API_KEY,
     OPENAI_MODEL,
 )
-from services.ai_service import extract_drug_names, summarize_medication
+from services.ai_service import extract_drug_names, summarize_medication,dur_ai
 from services.db_service import save_pill_to_db
 from services.drug_info_service import fetch_medication_detail, parse_medication_detail, print_medication_detail
 from services.ocr_service import extract_text_from_image
-
+from services.interaction_engine import check_dur_api,analyze_interaction
 
 def _configure_console_output() -> None:
     try:
@@ -50,13 +50,13 @@ def main():
         return
 
     print(f"✔️ OCR 추출 완료 (총 {len(extracted_text)}자 확보)")
-
     # --------------------------------------------------
     # 🧠 [2단계] ChatGPT: 약 이름 추출
     # --------------------------------------------------
     print("\n🧠 [2단계] ChatGPT가 약 이름을 골라내고 있습니다...")
     try:
         drug_list = extract_drug_names(extracted_text, OPENAI_API_KEY, OPENAI_MODEL)
+        
     except Exception as exc:
         print(f"❌ 약 이름 추출 실패: {exc}")
         return
@@ -71,6 +71,7 @@ def main():
     # 📡 [3 & 4단계] 식약처 데이터 조회, AI 요약 및 DB 저장
     # --------------------------------------------------
     print("\n📡 [3단계] 약물 정보 분석 및 DB 저장 시작...")
+    item_codes = {}
 
     for drug_name in drug_list:
         print(f"\n=========================================")
@@ -83,6 +84,7 @@ def main():
             item = fetch_medication_detail(drug_name, DRUG_API_KEY)
             detail = parse_medication_detail(item)
             item_seq = detail["item_seq"]
+            item_codes[drug_name] = item_seq  
             print_medication_detail(detail)
 
             if detail["efficacy"] != "정보 없음":
@@ -117,9 +119,30 @@ def main():
                 db_name=DB_NAME,
                 port=DB_PORT,
             )
+    # ==========================================
+    # 🚀  약물 상호작용 분석 (DUR)
+    print("\n🔍 [4단계] 약물 상호작용 분석 (DUR API) 시작...")
+    
+    print(f"")
+    dur_results=analyze_interaction(drug_list, item_codes)
+    
+    check_dur_api(item_codes, DRUG_API_KEY)
+    print("\n🔍 [+] AI가 DUR 결과를 분석하여 위험도를 판단 중...")
+    dur_ai_analysis=dur_ai(
+    drug_list,
+    "\n".join(drug_list),
+    item_codes,
+    OPENAI_API_KEY,
+    OPENAI_MODEL
+    )
+    
+    if dur_ai_analysis:
+        print(f"\n{dur_ai_analysis}")
 
     print("\n" + "=" * 60)
     print("🎉 PillMate PRO 파이프라인 종료!")
+
+
 
 # ==========================================
 # 🚀 파이썬 실행 버튼

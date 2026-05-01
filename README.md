@@ -14,8 +14,8 @@ PILLMATE/
 │   ├── services/                # 핵심 비즈니스 로직
 │   │   ├── OCRtest.py           # 이미지 텍스트 추출 (OCR)
 │   │   ├── get_item_seq.py      # 약물 고유 코드 식별
-│   │   ├── interaction_engine.py # 위험도 판별 엔진
-│   │   ├── check_interaction.py  # 상호작용 체크 알고리즘
+│   │   ├── interaction_engine.py # 병용금기 판별 알고리즘 (1:1 약물 비교)
+│   │   ├── check_interaction.py  # DUR 데이터 조회·전처리 로직
 │   │   ├── DRUGtest.py          # 약물 데이터 매칭
 │   │   └── DURtest.py           # DUR 금기 정보 조회
 │   ├── test_samples/            # 테스트용 이미지 리소스

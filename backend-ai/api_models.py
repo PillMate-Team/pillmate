@@ -33,5 +33,4 @@ class InteractionAnalysisResponse(BaseModel):
     item_codes: dict[str, str]
     dur_warnings: list[str]
     ai_report: str
-    ai_dur_report: str
     

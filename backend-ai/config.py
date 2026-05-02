@@ -9,7 +9,7 @@ def _get_env(name: str, default: str = "") -> str:
 
 
 BASE_DIR = Path(__file__).resolve().parent
-load_dotenv(BASE_DIR / ".env.example")
+load_dotenv(BASE_DIR / ".env")
 
 
 CLOVA_URL = _get_env("CLOVA_URL")

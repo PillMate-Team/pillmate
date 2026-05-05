@@ -23,9 +23,8 @@ from config import (
 from services.ai_service import extract_drug_names, summarize_medication
 from services.db_service import save_pill_to_db
 from services.drug_info_service import fetch_medication_detail, parse_medication_detail
-from services.get_item_seq import get_item_codes_from_api
+from interaction_runner import run_interaction_pipeline
 from services.ocr_service import extract_text_from_image
-from services.check_interaction import check_dur_api
  
 openai_client = OpenAI(api_key=OPENAI_API_KEY)
  
@@ -191,13 +190,22 @@ def analyze_interactions(user_id: str | None = None, drug_names: list[str] | Non
             detail="상호작용 분석에는 최소 2개 이상의 약 이름이 필요합니다.",
         )
  
-    item_codes = get_item_codes_from_api(resolved_drug_names, DRUG_API_KEY)
-    dur_warnings = check_dur_api(item_codes, DRUG_API_KEY)
-    ai_report = build_interaction_report(resolved_drug_names, dur_warnings)
+    try:
+        result = run_interaction_pipeline(resolved_drug_names, include_ai=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"상호작용 분석에 실패했습니다: {exc}",
+        ) from exc
+
     return InteractionAnalysisResponse(
-        drug_names=resolved_drug_names,
-        item_codes=item_codes,
-        dur_warnings=dur_warnings,
-        ai_report=ai_report,
+        drug_names=result["drug_names"],
+        item_codes=result["item_codes"],
+        dur_warnings=result["dur_warnings"],
+        ai_report=result["ai_report"] or "",
     )
  

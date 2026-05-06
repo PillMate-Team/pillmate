@@ -104,21 +104,20 @@ def _table(
         rows.append([_p("등록된 항목이 없습니다.", styles["center"])] + [""] * (len(columns) - 1))
 
     table = Table(rows, repeatRows=1, hAlign="LEFT")
-    table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f1f5f9")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#334155")),
-                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#dbe3eb")),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 7),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                ("SPAN", (0, 1), (-1, 1)) if not items else ("VALIGN", (0, 0), (0, 0), "TOP"),
-            ]
-        )
-    )
+    table_style = [
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f1f5f9")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#334155")),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#dbe3eb")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 7),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]
+    if not items:
+        table_style.append(("SPAN", (0, 1), (-1, 1)))
+
+    table.setStyle(TableStyle(table_style))
     elements.extend([table, Spacer(1, 4 * mm)])
     return elements
 
@@ -127,11 +126,11 @@ def _adherence_section(adherence: dict[str, Any], styles: dict[str, ParagraphSty
     rows = [
         ["분석 기간", "복약 순응도", "예정 복약", "정시 복약", "누락"],
         [
-            adherence["period"],
-            f"{adherence['rate']}%",
-            f"{adherence['scheduled_count']}회",
-            f"{adherence['taken_on_time_count']}회",
-            f"{adherence['missed_count']}회",
+            adherence.get("period", "-"),
+            f"{adherence.get('rate', 0)}%",
+            f"{adherence.get('scheduled_count', 0)}회",
+            f"{adherence.get('taken_on_time_count', 0)}회",
+            f"{adherence.get('missed_count', 0)}회",
         ],
     ]
     table = Table([[_p(cell, styles["center"]) for cell in row] for row in rows], hAlign="LEFT")
@@ -150,7 +149,7 @@ def _adherence_section(adherence: dict[str, Any], styles: dict[str, ParagraphSty
         Paragraph("복약 순응도", styles["section"]),
         table,
         Spacer(1, 3 * mm),
-        Paragraph(adherence["summary"], styles["body"]),
+        Paragraph(adherence.get("summary", "-"), styles["body"]),
         Spacer(1, 4 * mm),
     ]
 
@@ -174,14 +173,15 @@ def generate_health_report_pdf(report_data: dict[str, Any]) -> bytes:
         title="PillMate 건강 리포트",
     )
 
+    user_label = data.get("user_name") or f"사용자 {data['user_id']}"
     elements = [
         Paragraph("PillMate 건강 리포트", styles["title"]),
-        Paragraph(f"사용자 ID: {data['user_id']} · 생성일: {data['generated_at']}", styles["subtitle"]),
+        Paragraph(f"{user_label} · 사용자 ID: {data['user_id']} · 생성일: {data['generated_at']}", styles["subtitle"]),
     ]
     elements.extend(
         _table(
             "현재 복용 약 목록",
-            data["current_medications"],
+            data.get("current_medications", []),
             [("name", "약 이름"), ("dosage", "복용량"), ("frequency", "복용 주기"), ("purpose", "목적")],
             styles,
         )
@@ -189,7 +189,7 @@ def generate_health_report_pdf(report_data: dict[str, Any]) -> bytes:
     elements.extend(
         _table(
             "영양제 목록",
-            data["supplements"],
+            data.get("supplements", []),
             [("name", "영양제"), ("dosage", "복용량"), ("frequency", "복용 주기")],
             styles,
         )
@@ -198,7 +198,7 @@ def generate_health_report_pdf(report_data: dict[str, Any]) -> bytes:
     elements.extend(
         _table(
             "부작용 및 주의사항",
-            data["warnings"],
+            data.get("warnings", []),
             [("level", "위험도"), ("description", "주의사항"), ("source", "근거")],
             styles,
         )

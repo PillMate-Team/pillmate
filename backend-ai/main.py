@@ -1,8 +1,14 @@
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, Form, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
-from api_models import InteractionAnalysisRequest, InteractionAnalysisResponse, OCRAnalysisResponse, TextAnalysisRequest
-from api_services import analyze_extracted_text, analyze_interactions, analyze_uploaded_image
+from api_models import (
+    DrugSearchResult,
+    InteractionAnalysisRequest,
+    InteractionAnalysisResponse,
+    OCRAnalysisResponse,
+    TextAnalysisRequest,
+)
+from api_services import analyze_extracted_text, analyze_interactions, analyze_uploaded_image, search_drugs
 
 
 app = FastAPI(title="PillMate Backend AI", version="0.1.0")
@@ -19,6 +25,14 @@ app.add_middleware(
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
+
+
+@app.get("/drug-search", response_model=list[DrugSearchResult])
+def search_drugs_endpoint(
+    q: str = Query(..., min_length=1, description="Search keyword for drug name."),
+    limit: int = Query(default=10, ge=1, le=30),
+):
+    return search_drugs(q, limit=limit)
 
 
 @app.post("/analyze/image", response_model=OCRAnalysisResponse)

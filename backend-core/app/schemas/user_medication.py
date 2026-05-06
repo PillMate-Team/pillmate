@@ -17,6 +17,13 @@ class UserMedicationCreateByItemSeq(BaseModel):
     frequency: str | None = Field(default=None, max_length=50)
 
 
+class UserMedicationCreateFromExternal(UserMedicationCreateByItemSeq):
+    drug_name: str = Field(..., max_length=100)
+    manufacturer: str | None = Field(default=None, max_length=100)
+    efficacy: str | None = None
+    warning: str | None = None
+
+
 class UserMedicationUpdate(BaseModel):
     dosage: str | None = Field(default=None, max_length=50)
     frequency: str | None = Field(default=None, max_length=50)

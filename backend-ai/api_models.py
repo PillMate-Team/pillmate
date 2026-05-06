@@ -17,6 +17,14 @@ class OCRAnalysisResponse(BaseModel):
     medications: list[MedicationAnalysisItem]
 
 
+class DrugSearchResult(BaseModel):
+    item_seq: str
+    drug_name: str
+    manufacturer: str | None = None
+    efficacy: str | None = None
+    warning: str | None = None
+
+
 class TextAnalysisRequest(BaseModel):
     extracted_text: str = Field(..., min_length=1)
     user_id: str | None = None

@@ -7,7 +7,7 @@ import pymysql
 from fastapi import HTTPException, UploadFile, status
 from openai import OpenAI
  
-from api_models import InteractionAnalysisResponse, MedicationAnalysisItem, OCRAnalysisResponse
+from api_models import DrugSearchResult, InteractionAnalysisResponse, MedicationAnalysisItem, OCRAnalysisResponse
 from config import (
     CLOVA_SECRET,
     CLOVA_URL,
@@ -22,11 +22,30 @@ from config import (
 )
 from services.ai_service import extract_drug_names, summarize_medication
 from services.db_service import save_pill_to_db
-from services.drug_info_service import fetch_medication_detail, parse_medication_detail
+from services.drug_info_service import fetch_medication_detail, parse_medication_detail, search_medications_from_api
 from interaction_runner import run_interaction_pipeline
 from services.ocr_service import extract_text_from_image
  
 openai_client = OpenAI(api_key=OPENAI_API_KEY)
+
+
+def search_drugs(query: str, limit: int = 10) -> list[DrugSearchResult]:
+    keyword = query.strip()
+    if not keyword:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="검색어가 필요합니다.")
+
+    if not DRUG_API_KEY:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="DRUG_API_KEY가 설정되지 않았습니다.")
+
+    try:
+        results = search_medications_from_api(keyword, DRUG_API_KEY, limit=limit)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"약 검색에 실패했습니다: {exc}",
+        ) from exc
+
+    return [DrugSearchResult(**result) for result in results]
  
  
 def _build_medication_summary(drug_name: str) -> tuple[dict, str]:

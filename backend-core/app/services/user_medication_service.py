@@ -4,7 +4,12 @@ from sqlalchemy.orm import Session, joinedload
 from app.models.medication import Medication
 from app.models.user import User
 from app.models.user_medication import UserMedication
-from app.schemas.user_medication import UserMedicationCreate, UserMedicationCreateByItemSeq, UserMedicationUpdate
+from app.schemas.user_medication import (
+    UserMedicationCreate,
+    UserMedicationCreateByItemSeq,
+    UserMedicationCreateFromExternal,
+    UserMedicationUpdate,
+)
 
 
 def ensure_user_exists(db: Session, user_id: int) -> None:
@@ -76,6 +81,29 @@ def assign_medication_to_user_by_item_seq(
     medication = db.query(Medication).filter(Medication.item_seq == payload.item_seq).first()
     if not medication:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Medication not found.")
+
+    return _create_user_medication(db, user_id, medication.id, payload.dosage, payload.frequency)
+
+
+def assign_external_medication_to_user(
+    db: Session,
+    user_id: int,
+    payload: UserMedicationCreateFromExternal,
+) -> UserMedication:
+    ensure_user_exists(db, user_id)
+
+    medication = db.query(Medication).filter(Medication.item_seq == payload.item_seq).first()
+    if not medication:
+        medication = Medication(
+            item_seq=payload.item_seq,
+            drug_name=payload.drug_name,
+            manufacturer=payload.manufacturer,
+            efficacy=payload.efficacy,
+            warning=payload.warning,
+        )
+        db.add(medication)
+        db.commit()
+        db.refresh(medication)
 
     return _create_user_medication(db, user_id, medication.id, payload.dosage, payload.frequency)
 

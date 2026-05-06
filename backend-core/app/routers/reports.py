@@ -1,47 +1,79 @@
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy.orm import Session, joinedload
 
+from app.database import get_db
+from app.models.user import User
+from app.models.user_medication import UserMedication
 from app.utils.pdf_generator import generate_health_report_pdf
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 
-def _get_dummy_report_data(user_id: int) -> dict:
+def _build_report_data(db: Session, user_id: int) -> dict:
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    user_medications = (
+        db.query(UserMedication)
+        .options(joinedload(UserMedication.medication))
+        .filter(UserMedication.user_id == user_id)
+        .order_by(UserMedication.id.asc())
+        .all()
+    )
+
+    current_medications = []
+    warnings = []
+
+    for user_medication in user_medications:
+        medication = user_medication.medication
+        current_medications.append(
+            {
+                "name": medication.drug_name,
+                "dosage": user_medication.dosage or "-",
+                "frequency": user_medication.frequency or "-",
+                "purpose": medication.efficacy or "-",
+            }
+        )
+        if medication.warning:
+            warnings.append(
+                {
+                    "level": "주의",
+                    "description": medication.warning,
+                    "source": f"{medication.drug_name} 주의사항",
+                }
+            )
+
+    if not warnings:
+        warnings.append(
+            {
+                "level": "확인 필요",
+                "description": "현재 등록된 약 정보 기준으로 별도 주의사항이 없습니다. 실제 복약 전에는 의료진 안내를 우선 확인하세요.",
+                "source": "PillMate DB",
+            }
+        )
+
     return {
-        "user_id": user_id,
-        "current_medications": [
-            {"name": "아모잘탄정", "dosage": "1정", "frequency": "하루 1회 아침", "purpose": "혈압 관리"},
-            {"name": "타이레놀정 500mg", "dosage": "1정", "frequency": "필요 시", "purpose": "해열 및 진통"},
-        ],
-        "supplements": [
-            {"name": "비타민 D", "dosage": "1000 IU", "frequency": "하루 1회"},
-            {"name": "오메가3", "dosage": "1캡슐", "frequency": "저녁 식후"},
-        ],
+        "user_id": user.id,
+        "user_name": user.name,
+        "current_medications": current_medications,
+        "supplements": [],
         "adherence": {
             "period": "최근 30일",
-            "rate": 92,
-            "scheduled_count": 60,
-            "taken_on_time_count": 55,
-            "missed_count": 5,
-            "summary": "최근 30일 기준 복약 순응도는 양호합니다. 저녁 복약 시간대의 누락이 일부 있어 알림 설정을 권장합니다.",
+            "rate": 0,
+            "scheduled_count": 0,
+            "taken_on_time_count": 0,
+            "missed_count": 0,
+            "summary": "아직 복약 기록 테이블이 연결되지 않아 순응도 통계는 준비 중입니다.",
         },
-        "warnings": [
-            {
-                "level": "주의",
-                "description": "진통제를 장기간 복용할 경우 간 기능 부담이 커질 수 있습니다.",
-                "source": "복약 이력 및 일반 의약품 주의사항 기반",
-            },
-            {
-                "level": "안전",
-                "description": "현재 더미 데이터 기준으로 치명적인 병용금기 조합은 확인되지 않았습니다.",
-                "source": "상호작용 분석 더미 결과",
-            },
-        ],
+        "warnings": warnings,
     }
 
 
 @router.get("/pdf/{user_id}")
-def download_health_report_pdf(user_id: int):
-    pdf_bytes = generate_health_report_pdf(_get_dummy_report_data(user_id))
+def download_health_report_pdf(user_id: int, db: Session = Depends(get_db)):
+    report_data = _build_report_data(db, user_id)
+    pdf_bytes = generate_health_report_pdf(report_data)
     filename = f"pillmate-health-report-user-{user_id}.pdf"
     return Response(
         content=pdf_bytes,

@@ -1,7 +1,44 @@
 import requests
 from config import DRUG_API_KEY
 
+DRUG_SEARCH_URL = "http://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService07/getDrugPrdtPrmsnInq07"
 DRUG_DETAIL_URL = "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService07/getDrugPrdtPrmsnDtlInq06"
+
+
+def _clean_text(value: str | None) -> str | None:
+    if not value:
+        return None
+    return " ".join(value.replace("\n", " ").split())
+
+
+def search_medications_from_api(query: str, api_key: str, limit: int = 10) -> list[dict]:
+    params = {
+        "serviceKey": api_key,
+        "pageNo": "1",
+        "numOfRows": str(limit),
+        "type": "json",
+        "item_name": query.strip(),
+    }
+    response = requests.get(DRUG_SEARCH_URL, params=params, timeout=15)
+    response.raise_for_status()
+    data = response.json()
+
+    if data.get("header", {}).get("resultCode") != "00":
+        return []
+
+    items = data.get("body", {}).get("items", []) or []
+    results = []
+    for item in items:
+        results.append(
+            {
+                "item_seq": item.get("ITEM_SEQ"),
+                "drug_name": item.get("ITEM_NAME"),
+                "manufacturer": item.get("ENTP_NAME"),
+                "efficacy": _clean_text(item.get("EE_DOC_DATA")),
+                "warning": _clean_text(item.get("NB_DOC_DATA")),
+            }
+        )
+    return [result for result in results if result["item_seq"] and result["drug_name"]]
 
 
 def fetch_medication_detail(drug_name: str, DRUG_API_KEY: str) -> dict | None:

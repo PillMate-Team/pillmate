@@ -1,3 +1,5 @@
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -41,4 +43,16 @@ class InteractionAnalysisResponse(BaseModel):
     item_codes: dict[str, str]
     dur_warnings: list[str]
     ai_report: str
-    
+
+
+class MedicationAdviceChatRequest(BaseModel):
+    user_id: int | str | None = None
+    message: str = Field(..., min_length=1)
+    patient_context: dict[str, Any] = Field(default_factory=dict)
+    conversation_history: list[dict[str, str]] = Field(default_factory=list)
+
+
+class MedicationAdviceChatResponse(BaseModel):
+    user_id: int | str | None = None
+    answer: str
+    safety_notice: str

@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
+from app.models.medication_alarm import MedicationAlarm
 from app.models.user import User
 from app.models.user_medication import UserMedication
 from app.utils.pdf_generator import generate_health_report_pdf
@@ -19,6 +20,12 @@ def _build_report_data(db: Session, user_id: int) -> dict:
         .options(joinedload(UserMedication.medication))
         .filter(UserMedication.user_id == user_id)
         .order_by(UserMedication.id.asc())
+        .all()
+    )
+    medication_alarms = (
+        db.query(MedicationAlarm)
+        .filter(MedicationAlarm.user_id == user_id)
+        .order_by(MedicationAlarm.intake_time.asc(), MedicationAlarm.id.asc())
         .all()
     )
 
@@ -48,25 +55,66 @@ def _build_report_data(db: Session, user_id: int) -> dict:
         warnings.append(
             {
                 "level": "확인 필요",
-                "description": "현재 등록된 약 정보 기준으로 별도 주의사항이 없습니다. 실제 복약 전에는 의료진 안내를 우선 확인하세요.",
+                "description": "현재 등록된 정보 기준으로 별도 주의사항이 없습니다. 실제 복용 전에는 의사 또는 약사 안내를 우선 확인하세요.",
                 "source": "PillMate DB",
             }
         )
 
+    alarm_items = [
+        {
+            "drug_name": alarm.drug_name,
+            "dosage": f"{alarm.dosage}{alarm.unit}",
+            "frequency": f"하루 {alarm.frequency}회",
+            "intake_time": alarm.intake_time.strftime("%H:%M"),
+        }
+        for alarm in medication_alarms
+    ]
+    medication_names = [item["name"] for item in current_medications] or ["등록된 복용 약 없음"]
+    warning_summaries = [f"{item['level']}: {item['description']}" for item in warnings]
+    allergies = getattr(user, "allergies", None) or "미입력"
+    chronic_diseases = getattr(user, "chronic_diseases", None) or "미입력"
+    current_conditions = getattr(user, "current_conditions", None) or "미입력"
+
+    ai_patient_summary = [
+        f"사용자: {user.name} / 출생연도: {user.birth_year or '-'} / 성별: {user.gender or '-'}",
+        f"알레르기: {allergies}",
+        f"기저질환: {chronic_diseases}",
+        f"현재 앓고 있는 질병/증상: {current_conditions}",
+        f"현재 복용 중인 약: {', '.join(medication_names)}",
+        f"복용 알림: {len(alarm_items)}건 등록",
+        "주의사항: " + " | ".join(warning_summaries[:3]),
+    ]
+    ai_consultation_prompt = [
+        "역할: PillMate 복약 상담 보조 AI. 진단이나 처방을 하지 말고, 등록된 환자 상태와 복용 약을 먼저 확인한 뒤 일반적인 의약품 정보를 안내한다.",
+        "규칙: 현재 복용 약, 알레르기, 기저질환, 병용금기 가능성을 우선 확인한다. 전문의약품 임의 복용은 권하지 않는다.",
+        "응답 형식: 확인한 환자 상태 / 주의해야 할 점 / 고려 가능한 일반의약품 또는 성분 / 피해야 할 약 또는 조합 / 병원·약사 상담이 필요한 경우.",
+    ]
+
     return {
         "user_id": user.id,
         "user_name": user.name,
+        "user_profile": {
+            "name": user.name,
+            "birth_year": user.birth_year or "-",
+            "gender": user.gender or "-",
+            "email": user.email,
+            "allergies": allergies,
+            "chronic_diseases": chronic_diseases,
+            "current_conditions": current_conditions,
+        },
         "current_medications": current_medications,
-        "supplements": [],
+        "medication_alarms": alarm_items,
         "adherence": {
             "period": "최근 30일",
             "rate": 0,
             "scheduled_count": 0,
             "taken_on_time_count": 0,
             "missed_count": 0,
-            "summary": "아직 복약 기록 테이블이 연결되지 않아 순응도 통계는 준비 중입니다.",
+            "summary": "아직 복용 기록 테이블이 연결되지 않아 순응도 통계는 준비 중입니다.",
         },
         "warnings": warnings,
+        "ai_patient_summary": ai_patient_summary,
+        "ai_consultation_prompt": ai_consultation_prompt,
     }
 
 
@@ -80,3 +128,8 @@ def download_health_report_pdf(user_id: int, db: Session = Depends(get_db)):
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/ai-context/{user_id}")
+def get_health_report_ai_context(user_id: int, db: Session = Depends(get_db)):
+    return _build_report_data(db, user_id)

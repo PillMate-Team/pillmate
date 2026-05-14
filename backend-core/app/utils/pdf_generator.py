@@ -4,6 +4,7 @@ from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
@@ -73,6 +74,14 @@ def _styles(font_name: str) -> dict[str, ParagraphStyle]:
             leading=13,
             textColor=colors.HexColor("#1f2933"),
         ),
+        "small": ParagraphStyle(
+            "PillMateSmall",
+            parent=base["Normal"],
+            fontName=font_name,
+            fontSize=8.5,
+            leading=12,
+            textColor=colors.HexColor("#475569"),
+        ),
         "center": ParagraphStyle(
             "PillMateCenter",
             parent=base["Normal"],
@@ -84,8 +93,14 @@ def _styles(font_name: str) -> dict[str, ParagraphStyle]:
     }
 
 
+def _text(value: Any) -> str:
+    if value is None or value == "":
+        return "-"
+    return str(value)
+
+
 def _p(value: Any, style: ParagraphStyle) -> Paragraph:
-    return Paragraph(str(value) if value is not None else "-", style)
+    return Paragraph(escape(_text(value)).replace("\n", "<br/>"), style)
 
 
 def _table(
@@ -101,7 +116,7 @@ def _table(
         for item in items:
             rows.append([_p(item.get(key, "-"), styles["body"]) for key, _ in columns])
     else:
-        rows.append([_p("등록된 항목이 없습니다.", styles["center"])] + [""] * (len(columns) - 1))
+        rows.append([_p("등록된 정보가 없습니다.", styles["center"])] + [""] * (len(columns) - 1))
 
     table = Table(rows, repeatRows=1, hAlign="LEFT")
     table_style = [
@@ -124,13 +139,13 @@ def _table(
 
 def _adherence_section(adherence: dict[str, Any], styles: dict[str, ParagraphStyle]) -> list:
     rows = [
-        ["분석 기간", "복약 순응도", "예정 복약", "정시 복약", "누락"],
+        ["분석 기간", "복용 순응도", "예정 복용", "복용 완료", "미복용"],
         [
             adherence.get("period", "-"),
             f"{adherence.get('rate', 0)}%",
-            f"{adherence.get('scheduled_count', 0)}회",
-            f"{adherence.get('taken_on_time_count', 0)}회",
-            f"{adherence.get('missed_count', 0)}회",
+            f"{adherence.get('scheduled_count', 0)}건",
+            f"{adherence.get('taken_on_time_count', 0)}건",
+            f"{adherence.get('missed_count', 0)}건",
         ],
     ]
     table = Table([[_p(cell, styles["center"]) for cell in row] for row in rows], hAlign="LEFT")
@@ -146,12 +161,24 @@ def _adherence_section(adherence: dict[str, Any], styles: dict[str, ParagraphSty
         )
     )
     return [
-        Paragraph("복약 순응도", styles["section"]),
+        Paragraph("복용 순응도", styles["section"]),
         table,
         Spacer(1, 3 * mm),
-        Paragraph(adherence.get("summary", "-"), styles["body"]),
+        _p(adherence.get("summary", "-"), styles["body"]),
         Spacer(1, 4 * mm),
     ]
+
+
+def _paragraph_section(title: str, paragraphs: list[str], styles: dict[str, ParagraphStyle]) -> list:
+    elements = [Paragraph(title, styles["section"])]
+    if paragraphs:
+        for paragraph in paragraphs:
+            elements.append(_p(paragraph, styles["body"]))
+            elements.append(Spacer(1, 2 * mm))
+    else:
+        elements.append(_p("등록된 정보가 없습니다.", styles["body"]))
+        elements.append(Spacer(1, 2 * mm))
+    return elements
 
 
 def generate_health_report_pdf(report_data: dict[str, Any]) -> bytes:
@@ -180,27 +207,68 @@ def generate_health_report_pdf(report_data: dict[str, Any]) -> bytes:
     ]
     elements.extend(
         _table(
-            "현재 복용 약 목록",
-            data.get("current_medications", []),
-            [("name", "약 이름"), ("dosage", "복용량"), ("frequency", "복용 주기"), ("purpose", "목적")],
+            "사용자 기본 정보",
+            [data.get("user_profile", {})],
+            [("name", "이름"), ("birth_year", "출생연도"), ("gender", "성별"), ("email", "이메일")],
             styles,
         )
     )
     elements.extend(
         _table(
-            "영양제 목록",
-            data.get("supplements", []),
-            [("name", "영양제"), ("dosage", "복용량"), ("frequency", "복용 주기")],
+            "건강 상태 정보",
+            [data.get("user_profile", {})],
+            [
+                ("allergies", "알레르기"),
+                ("chronic_diseases", "기저질환"),
+                ("current_conditions", "현재 앓고 있는 질병/증상"),
+            ],
+            styles,
+        )
+    )
+    elements.extend(
+        _table(
+            "현재 복용 약 목록",
+            data.get("current_medications", []),
+            [("name", "약 이름"), ("dosage", "복용량"), ("frequency", "복용 주기"), ("purpose", "효능/목적")],
+            styles,
+        )
+    )
+    elements.extend(
+        _table(
+            "복용 알림 및 스케줄",
+            data.get("medication_alarms", []),
+            [("drug_name", "약 이름"), ("dosage", "복용량"), ("frequency", "빈도"), ("intake_time", "알림 시간")],
             styles,
         )
     )
     elements.extend(_adherence_section(data["adherence"], styles))
     elements.extend(
         _table(
-            "부작용 및 주의사항",
+            "주의사항",
             data.get("warnings", []),
             [("level", "위험도"), ("description", "주의사항"), ("source", "근거")],
             styles,
+        )
+    )
+    elements.extend(
+        _paragraph_section(
+            "AI 상담용 환자 요약",
+            data.get("ai_patient_summary", []),
+            styles,
+        )
+    )
+    elements.extend(
+        _paragraph_section(
+            "AI 약 상담 프롬프트",
+            data.get("ai_consultation_prompt", []),
+            styles,
+        )
+    )
+    elements.append(
+        _p(
+            "본 리포트는 PillMate에 등록된 정보 기반의 참고 자료입니다. 진단 또는 처방을 대체하지 않으며, "
+            "증상이 심하거나 기존 질환/알레르기가 있는 경우 의사 또는 약사와 상담하세요.",
+            styles["small"],
         )
     )
 

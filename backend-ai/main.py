@@ -5,10 +5,18 @@ from api_models import (
     DrugSearchResult,
     InteractionAnalysisRequest,
     InteractionAnalysisResponse,
+    MedicationAdviceChatRequest,
+    MedicationAdviceChatResponse,
     OCRAnalysisResponse,
     TextAnalysisRequest,
 )
-from api_services import analyze_extracted_text, analyze_interactions, analyze_uploaded_image, search_drugs
+from api_services import (
+    analyze_extracted_text,
+    analyze_interactions,
+    analyze_uploaded_image,
+    generate_medication_advice,
+    search_drugs,
+)
 
 
 app = FastAPI(title="PillMate Backend AI", version="0.1.0")
@@ -56,3 +64,8 @@ def analyze_text_endpoint(payload: TextAnalysisRequest):
 @app.post("/interactions", response_model=InteractionAnalysisResponse)
 def analyze_interactions_endpoint(payload: InteractionAnalysisRequest):
     return analyze_interactions(user_id=payload.user_id, drug_names=payload.drug_names)
+
+
+@app.post("/chat/medication-advice", response_model=MedicationAdviceChatResponse)
+def medication_advice_chat_endpoint(payload: MedicationAdviceChatRequest):
+    return generate_medication_advice(payload)

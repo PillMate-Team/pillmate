@@ -1,14 +1,24 @@
 from __future__ import annotations
  
+import json
 import tempfile
 from pathlib import Path
  
 import pymysql
+import requests
 from fastapi import HTTPException, UploadFile, status
 from openai import OpenAI
  
-from api_models import DrugSearchResult, InteractionAnalysisResponse, MedicationAnalysisItem, OCRAnalysisResponse
+from api_models import (
+    DrugSearchResult,
+    InteractionAnalysisResponse,
+    MedicationAdviceChatRequest,
+    MedicationAdviceChatResponse,
+    MedicationAnalysisItem,
+    OCRAnalysisResponse,
+)
 from config import (
+    BACKEND_CORE_URL,
     CLOVA_SECRET,
     CLOVA_URL,
     DB_HOST,
@@ -27,6 +37,8 @@ from interaction_runner import run_interaction_pipeline
 from services.ocr_service import extract_text_from_image
  
 openai_client = OpenAI(api_key=OPENAI_API_KEY)
+
+SAFETY_NOTICE = "PillMate 답변은 진단이나 처방이 아닌 복약 상담 보조 정보입니다. 증상이 심하거나 복용 전 불안한 점이 있으면 의사 또는 약사와 상담하세요."
 
 
 def search_drugs(query: str, limit: int = 10) -> list[DrugSearchResult]:
@@ -226,5 +238,113 @@ def analyze_interactions(user_id: str | None = None, drug_names: list[str] | Non
         item_codes=result["item_codes"],
         dur_warnings=result["dur_warnings"],
         ai_report=result["ai_report"] or "",
+    )
+
+
+def _fetch_patient_context_from_core(user_id: int | str) -> dict:
+    core_url = BACKEND_CORE_URL.rstrip("/")
+    try:
+        response = requests.get(f"{core_url}/api/reports/ai-context/{user_id}", timeout=10)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"backend-core 환자 컨텍스트 조회에 실패했습니다: {exc}",
+        ) from exc
+
+    if response.status_code == 404:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+    if response.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"backend-core 환자 컨텍스트 조회 실패: {response.text}",
+        )
+
+    return response.json()
+
+
+def _is_placeholder_context(patient_context: dict) -> bool:
+    if not patient_context:
+        return True
+    return all(key.startswith("additionalProp") for key in patient_context)
+
+
+def _clean_conversation_history(conversation_history: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [
+        item
+        for item in conversation_history
+        if item and not all(key.startswith("additionalProp") for key in item)
+    ]
+
+
+def generate_medication_advice(payload: MedicationAdviceChatRequest) -> MedicationAdviceChatResponse:
+    if not OPENAI_API_KEY:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="OPENAI_API_KEY가 설정되지 않았습니다.")
+
+    patient_context = payload.patient_context
+    if _is_placeholder_context(patient_context):
+        if payload.user_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="patient_context가 없으면 user_id가 필요합니다.",
+            )
+        patient_context = _fetch_patient_context_from_core(payload.user_id)
+
+    patient_context_text = json.dumps(patient_context, ensure_ascii=False, indent=2)
+    conversation_history = _clean_conversation_history(payload.conversation_history)
+    history_text = json.dumps(conversation_history[-6:], ensure_ascii=False, indent=2)
+
+    system_prompt = """
+당신은 PillMate의 복약 상담 보조 AI입니다.
+사용자의 환자 상태 JSON과 대화 내용을 참고해 일반적인 의약품 정보와 주의사항을 안내합니다.
+
+중요 규칙:
+1. 진단하거나 처방하지 않습니다.
+2. 현재 복용 약, 알레르기, 기저질환, 현재 앓고 있는 질병/증상을 먼저 확인합니다.
+3. 전문의약품 임의 복용을 권하지 않습니다.
+4. 위험 증상이 있으면 약 안내보다 병원 또는 약사 상담을 우선 권합니다.
+5. 답변은 쉬운 한국어로 짧고 명확하게 작성합니다.
+6. 마지막에는 의사 또는 약사 상담이 필요할 수 있음을 안내합니다.
+"""
+    user_prompt = f"""
+[환자 상태 JSON]
+{patient_context_text}
+
+[최근 대화 기록]
+{history_text}
+
+[사용자 질문]
+{payload.message}
+
+아래 형식으로 답변하세요.
+- 확인한 환자 상태:
+- 주의해야 할 점:
+- 일반적으로 고려할 수 있는 성분/약:
+- 피해야 할 약 또는 조합:
+- 상담이 필요한 경우:
+"""
+
+    try:
+        response = openai_client.chat.completions.create(
+            model=OPENAI_MODEL,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperature=0.2,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"복약 상담 답변 생성에 실패했습니다: {exc}",
+        ) from exc
+
+    answer = response.choices[0].message.content
+    if not answer:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="복약 상담 답변이 비어 있습니다.")
+
+    return MedicationAdviceChatResponse(
+        user_id=payload.user_id,
+        answer=answer,
+        safety_notice=SAFETY_NOTICE,
     )
  

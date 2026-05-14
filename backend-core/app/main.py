@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import Base, engine
+import app.models  # noqa: F401
 from app.routers import auth, health, medications, reports, user_medications, users
 
 Base.metadata.create_all(bind=engine)

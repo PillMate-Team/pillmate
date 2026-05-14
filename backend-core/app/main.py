@@ -3,7 +3,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import Settings
 from app.database import Base, engine
-from app.routers import health, medications, user_medications, users, alarm
+import app.models  # noqa: F401
+from app.routers import auth, health, medications, reports, user_medications, users,alarm
+
 
 Base.metadata.create_all(bind=engine)
 
@@ -18,7 +20,9 @@ app.add_middleware(
 )
 
 app.include_router(health.router)
+app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(medications.router)
 app.include_router(user_medications.router)
 app.include_router(alarm.router)
+app.include_router(reports.router)

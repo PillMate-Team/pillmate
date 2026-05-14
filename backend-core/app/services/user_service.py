@@ -24,6 +24,9 @@ def create_user(db: Session, payload: UserCreate) -> User:
         name=payload.name,
         birth_year=payload.birth_year,
         gender=payload.gender,
+        allergies=payload.allergies,
+        chronic_diseases=payload.chronic_diseases,
+        current_conditions=payload.current_conditions,
         email=payload.email,
         password_hash=password_hash,
     )

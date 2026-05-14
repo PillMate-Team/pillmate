@@ -6,10 +6,12 @@ from app.models.user_medication import UserMedication
 from app.schemas.user_medication import (
     UserMedicationCreate,
     UserMedicationCreateByItemSeq,
+    UserMedicationCreateFromExternal,
     UserMedicationDetailRead,
     UserMedicationUpdate,
 )
 from app.services.user_medication_service import (
+    assign_external_medication_to_user,
     assign_medication_to_user,
     assign_medication_to_user_by_item_seq,
     delete_user_medication,
@@ -33,6 +35,15 @@ def add_user_medication_by_item_seq(
     db: Session = Depends(get_db),
 ):
     return assign_medication_to_user_by_item_seq(db, user_id, payload)
+
+
+@router.post("/from-external", response_model=UserMedicationDetailRead, status_code=201)
+def add_user_medication_from_external(
+    user_id: int,
+    payload: UserMedicationCreateFromExternal,
+    db: Session = Depends(get_db),
+):
+    return assign_external_medication_to_user(db, user_id, payload)
 
 
 @router.get("", response_model=list[UserMedicationDetailRead])

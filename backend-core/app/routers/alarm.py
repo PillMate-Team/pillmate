@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.alarm import Alarm
+from app.models.medication_alarm import MedicationAlarm as Alarm
 
 router = APIRouter(prefix="/alarm",tags=["alarm"])
 

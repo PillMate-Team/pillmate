@@ -1,120 +1,166 @@
-const API_BASE_URL = "http://127.0.0.1:8000";
+const messageList = document.querySelector("#messageList");
+const chatForm = document.querySelector("#chatForm");
+const messageInput = document.querySelector("#messageInput");
+const sendButton = document.querySelector("#sendButton");
+const userIdInput = document.querySelector("#userIdInput");
+const sessionIdInput = document.querySelector("#sessionIdInput");
+const aiUrlInput = document.querySelector("#aiUrlInput");
+const resetSessionButton = document.querySelector("#resetSessionButton");
+const connectionStatus = document.querySelector("#connectionStatus");
 
-const loginScreen = document.querySelector("#loginScreen");
-const signupScreen = document.querySelector("#signupScreen");
-const loginForm = document.querySelector("#loginForm");
-const signupForm = document.querySelector("#signupForm");
-const loginMessage = document.querySelector("#loginMessage");
-const signupMessage = document.querySelector("#signupMessage");
-
-function showScreen(screenName) {
-  const isSignup = screenName === "signup";
-  loginScreen.classList.toggle("is-active", !isSignup);
-  signupScreen.classList.toggle("is-active", isSignup);
-  loginMessage.textContent = "";
-  signupMessage.textContent = "";
+function setStatus(text, type = "idle") {
+  connectionStatus.textContent = text;
+  connectionStatus.dataset.type = type;
 }
 
-function setMessage(element, text, type = "") {
-  element.textContent = text;
-  element.classList.toggle("is-error", type === "error");
-  element.classList.toggle("is-success", type === "success");
+function scrollToBottom() {
+  messageList.scrollTop = messageList.scrollHeight;
 }
 
-async function requestJson(path, options) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+function parseAdviceSections(content) {
+  const sectionPattern = /- (확인한 환자 상태|주의해야 할 점|일반적으로 고려할 수 있는 성분\/약|피해야 할 약 또는 조합|상담이 필요한 경우):/g;
+  const matches = [...content.matchAll(sectionPattern)];
+  if (matches.length < 2) return null;
+
+  return matches.map((match, index) => {
+    const start = match.index + match[0].length;
+    const end = matches[index + 1]?.index ?? content.length;
+    return {
+      title: match[1],
+      body: content.slice(start, end).trim(),
+    };
+  });
+}
+
+function renderMessageContent(bubble, role, content) {
+  if (role !== "assistant") {
+    const text = document.createElement("p");
+    text.textContent = content;
+    bubble.append(text);
+    return;
+  }
+
+  const sections = parseAdviceSections(content);
+  if (!sections) {
+    const text = document.createElement("p");
+    text.textContent = content;
+    bubble.append(text);
+    return;
+  }
+
+  const sectionList = document.createElement("div");
+  sectionList.className = "advice-sections";
+
+  sections.forEach((section) => {
+    const item = document.createElement("section");
+    item.className = "advice-section";
+
+    const title = document.createElement("h2");
+    title.textContent = section.title;
+
+    const body = document.createElement("p");
+    body.textContent = section.body || "정보 없음";
+
+    item.append(title, body);
+    sectionList.append(item);
+  });
+
+  bubble.append(sectionList);
+}
+
+function addMessage(role, content) {
+  const article = document.createElement("article");
+  article.className = `message ${role}`;
+
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+
+  const label = document.createElement("strong");
+  label.textContent = role === "user" ? "나" : "PillMate";
+
+  bubble.append(label);
+  renderMessageContent(bubble, role, content);
+  article.append(bubble);
+  messageList.append(article);
+  scrollToBottom();
+}
+
+function normalizeBaseUrl(url) {
+  return url.trim().replace(/\/+$/, "");
+}
+
+async function requestMedicationAdvice(message) {
+  const aiBaseUrl = normalizeBaseUrl(aiUrlInput.value || "http://127.0.0.1:8001");
+  const sessionId = sessionIdInput.value ? Number(sessionIdInput.value) : null;
+  const userId = userIdInput.value ? Number(userIdInput.value) : null;
+
+  const payload = {
+    message,
+    save_history: true,
+  };
+
+  if (sessionId) {
+    payload.session_id = sessionId;
+  } else {
+    payload.user_id = userId;
+  }
+
+  const response = await fetch(`${aiBaseUrl}/chat/medication-advice`, {
+    method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(options.headers || {}),
     },
-    ...options,
+    body: JSON.stringify(payload),
   });
+
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.detail || "요청 처리에 실패했습니다.");
+    throw new Error(data.detail || "챗봇 응답을 가져오지 못했습니다.");
   }
   return data;
 }
 
-function setSubmitting(form, isSubmitting) {
-  const button = form.querySelector("button[type='submit']");
-  button.disabled = isSubmitting;
-}
-
-document.querySelector("#goSignup").addEventListener("click", () => showScreen("signup"));
-document.querySelector("#backToLogin").addEventListener("click", () => showScreen("login"));
-document.querySelector("#loginFromSignup").addEventListener("click", () => showScreen("login"));
-
-document.querySelectorAll("[data-disabled-feature]").forEach((button) => {
-  button.addEventListener("click", () => {
-    setMessage(loginMessage, "아직 준비 중인 기능입니다.", "error");
-  });
-});
-
-document.querySelectorAll("[data-toggle-password]").forEach((button) => {
-  button.addEventListener("click", () => {
-    const input = document.querySelector(`#${button.dataset.togglePassword}`);
-    input.type = input.type === "password" ? "text" : "password";
-  });
-});
-
-loginForm.addEventListener("submit", async (event) => {
+chatForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const formData = new FormData(loginForm);
-  const payload = {
-    email: formData.get("email").trim(),
-    password: formData.get("password"),
-  };
 
-  setSubmitting(loginForm, true);
-  setMessage(loginMessage, "로그인 중입니다...");
+  const message = messageInput.value.trim();
+  if (!message) return;
+
+  addMessage("user", message);
+  messageInput.value = "";
+  messageInput.focus();
+  sendButton.disabled = true;
+  setStatus("답변 생성 중", "loading");
+
   try {
-    const result = await requestJson("/auth/login", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    localStorage.setItem("pillmateUser", JSON.stringify(result.user));
-    setMessage(loginMessage, `${result.user.name}님, 로그인되었습니다.`, "success");
+    const result = await requestMedicationAdvice(message);
+    if (result.session_id) {
+      sessionIdInput.value = result.session_id;
+    }
+    addMessage("assistant", result.answer);
+    setStatus(`세션 ${result.session_id || "-"}`, "success");
   } catch (error) {
-    setMessage(loginMessage, error.message, "error");
+    addMessage("assistant", error.message);
+    setStatus("오류", "error");
   } finally {
-    setSubmitting(loginForm, false);
+    sendButton.disabled = false;
   }
 });
 
-signupForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const formData = new FormData(signupForm);
-  const password = formData.get("password");
-  const passwordConfirm = formData.get("passwordConfirm");
+resetSessionButton.addEventListener("click", () => {
+  sessionIdInput.value = "";
+  messageList.innerHTML = "";
+  addMessage(
+    "assistant",
+    "새 상담을 시작할게요. 첫 메시지를 보내면 사용자 ID 기준으로 새 세션이 자동 생성됩니다.",
+  );
+  setStatus("새 상담", "idle");
+  messageInput.focus();
+});
 
-  if (password !== passwordConfirm) {
-    setMessage(signupMessage, "비밀번호가 서로 다릅니다.", "error");
-    return;
-  }
-
-  const payload = {
-    name: formData.get("name").trim(),
-    email: formData.get("email").trim(),
-    password,
-    birth_year: null,
-    gender: null,
-  };
-
-  setSubmitting(signupForm, true);
-  setMessage(signupMessage, "계정을 만드는 중입니다...");
-  try {
-    const user = await requestJson("/users", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    signupForm.reset();
-    document.querySelector("#loginEmail").value = user.email;
-    showScreen("login");
-    setMessage(loginMessage, "회원가입이 완료되었습니다. 비밀번호를 입력해 로그인하세요.", "success");
-  } catch (error) {
-    setMessage(signupMessage, error.message, "error");
-  } finally {
-    setSubmitting(signupForm, false);
+messageInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    chatForm.requestSubmit();
   }
 });

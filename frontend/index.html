@@ -3,113 +3,55 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PillMate Auth</title>
+    <title>PillMate Chat Test</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <main class="app-shell">
-      <section class="auth-screen auth-screen-login is-active" id="loginScreen" aria-label="로그인">
-        <div class="brand-block">
-          <h1>PillMate</h1>
-          <p>당신의 안전한 복약 파트너</p>
+    <main class="chat-app">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">PillMate MVP</p>
+          <h1>복약 상담 챗봇</h1>
         </div>
+        <span class="status-pill" id="connectionStatus">대기 중</span>
+      </header>
 
-        <form class="auth-form" id="loginForm">
-          <label class="field-label" for="loginEmail">EMAIL</label>
-          <input class="pill-input" id="loginEmail" name="email" type="email" placeholder="이메일을 입력하세요" autocomplete="email" required />
-
-          <label class="field-label" for="loginPassword">PASSWORD</label>
-          <input
-            class="pill-input"
-            id="loginPassword"
-            name="password"
-            type="password"
-            placeholder="비밀번호를 입력하세요"
-            autocomplete="current-password"
-            required
-          />
-
-          <button class="primary-button" type="submit">로그인</button>
-          <p class="form-message" id="loginMessage" role="status"></p>
-        </form>
-
-        <div class="divider">
-          <span></span>
-          <strong>SNS 로그인</strong>
-          <span></span>
-        </div>
-
-        <div class="social-row">
-          <button class="social-button kakao" type="button" data-disabled-feature>
-            <span class="chat-dot"></span>
-            카카오
-          </button>
-          <button class="social-button naver" type="button" data-disabled-feature>
-            <span>N</span>
-            네이버
-          </button>
-        </div>
-
-        <nav class="minor-links" aria-label="계정 메뉴">
-          <button type="button" data-disabled-feature>비밀번호 찾기</button>
-          <i></i>
-          <button type="button" id="goSignup">회원가입</button>
-        </nav>
-
-        <p class="secure-copy">
-          <span class="lock-icon">▣</span>
-          SECURE HIPAA-COMPLIANT ENCRYPTION
-        </p>
+      <section class="settings-panel" aria-label="테스트 설정">
+        <label>
+          <span>사용자 ID</span>
+          <input id="userIdInput" type="number" value="3" min="1" />
+        </label>
+        <label>
+          <span>세션 ID</span>
+          <input id="sessionIdInput" type="number" placeholder="자동 생성" min="1" />
+        </label>
+        <label>
+          <span>AI 서버</span>
+          <input id="aiUrlInput" type="url" value="http://127.0.0.1:8001" />
+        </label>
+        <button id="resetSessionButton" type="button">새 상담</button>
       </section>
 
-      <section class="auth-screen auth-screen-signup" id="signupScreen" aria-label="회원가입">
-        <header class="signup-topbar">
-          <button class="icon-button" type="button" id="backToLogin" aria-label="로그인으로 돌아가기">←</button>
-          <strong>PillMate</strong>
-          <span></span>
-        </header>
-
-        <div class="signup-heading">
-          <h2>계정 만들기</h2>
-          <p>필메이트와 함께 건강 관리를 시작해보세요.</p>
+      <section class="chat-window" aria-label="채팅 메시지">
+        <div class="message-list" id="messageList">
+          <article class="message assistant">
+            <div class="bubble">
+              <strong>PillMate</strong>
+              <p>궁금한 증상이나 복용하려는 약을 입력해보세요. 환자 상태와 현재 복용 약 정보를 먼저 확인해서 상담 보조 답변을 만들게요.</p>
+            </div>
+          </article>
         </div>
-
-        <form class="signup-form" id="signupForm">
-          <label class="input-with-icon">
-            <span class="field-icon">●</span>
-            <input name="name" type="text" placeholder="사용자 이름" autocomplete="name" required />
-          </label>
-
-          <label class="input-with-icon">
-            <span class="field-icon">✉</span>
-            <input name="email" type="email" placeholder="이메일 주소" autocomplete="email" required />
-          </label>
-
-          <label class="input-with-icon">
-            <span class="field-icon">▣</span>
-            <input id="signupPassword" name="password" type="password" placeholder="비밀번호" autocomplete="new-password" required minlength="4" />
-            <button class="visibility-button" type="button" data-toggle-password="signupPassword" aria-label="비밀번호 보기">◐</button>
-          </label>
-
-          <label class="input-with-icon">
-            <span class="field-icon">↺</span>
-            <input name="passwordConfirm" type="password" placeholder="비밀번호 확인" autocomplete="new-password" required minlength="4" />
-          </label>
-
-          <label class="terms-row">
-            <input name="terms" type="checkbox" required />
-            <span><b>이용약관</b> 및 <b>개인정보 처리방침</b>에 동의합니다.</span>
-          </label>
-
-          <button class="primary-button signup-button" type="submit">회원가입</button>
-          <p class="form-message" id="signupMessage" role="status"></p>
-        </form>
-
-        <p class="bottom-switch">
-          이미 계정이 있으신가요?
-          <button type="button" id="loginFromSignup">로그인</button>
-        </p>
       </section>
+
+      <form class="composer" id="chatForm">
+        <textarea
+          id="messageInput"
+          rows="2"
+          placeholder="예: 두통이 있는데 타이레놀 먹어도 돼?"
+          required
+        ></textarea>
+        <button id="sendButton" type="submit">전송</button>
+      </form>
     </main>
 
     <script src="./app.js"></script>

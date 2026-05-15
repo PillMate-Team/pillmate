@@ -47,12 +47,15 @@ class InteractionAnalysisResponse(BaseModel):
 
 class MedicationAdviceChatRequest(BaseModel):
     user_id: int | str | None = None
+    session_id: int | None = None
     message: str = Field(..., min_length=1)
     patient_context: dict[str, Any] = Field(default_factory=dict)
     conversation_history: list[dict[str, str]] = Field(default_factory=list)
+    save_history: bool = True
 
 
 class MedicationAdviceChatResponse(BaseModel):
     user_id: int | str | None = None
+    session_id: int | None = None
     answer: str
     safety_notice: str

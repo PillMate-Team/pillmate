@@ -262,6 +262,50 @@ def _fetch_patient_context_from_core(user_id: int | str) -> dict:
     return response.json()
 
 
+def _request_core(method: str, path: str, **kwargs) -> requests.Response:
+    core_url = BACKEND_CORE_URL.rstrip("/")
+    try:
+        response = requests.request(method, f"{core_url}{path}", timeout=10, **kwargs)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"backend-core 요청에 실패했습니다: {exc}",
+        ) from exc
+
+    if response.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"backend-core 요청 실패: {response.text}",
+        )
+    return response
+
+
+def _create_chat_session_in_core(user_id: int | str, title: str | None = None) -> int:
+    response = _request_core(
+        "POST",
+        "/chat/sessions",
+        json={"user_id": int(user_id), "title": title},
+    )
+    return int(response.json()["id"])
+
+
+def _fetch_chat_session_from_core(session_id: int) -> dict:
+    return _request_core("GET", f"/chat/sessions/{session_id}").json()
+
+
+def _save_chat_message_to_core(session_id: int, role: str, content: str) -> None:
+    _request_core(
+        "POST",
+        f"/chat/sessions/{session_id}/messages",
+        json={"role": role, "content": content},
+    )
+
+
+def _build_session_title(message: str) -> str:
+    title = message.strip().replace("\n", " ")
+    return title[:40] if title else "복약 상담"
+
+
 def _is_placeholder_context(patient_context: dict) -> bool:
     if not patient_context:
         return True
@@ -280,18 +324,46 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
     if not OPENAI_API_KEY:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="OPENAI_API_KEY가 설정되지 않았습니다.")
 
+    session_id = payload.session_id
+    resolved_user_id = payload.user_id
+    stored_history: list[dict[str, str]] = []
+
+    if payload.save_history and session_id is not None:
+        session = _fetch_chat_session_from_core(session_id)
+        if resolved_user_id is not None and int(resolved_user_id) != int(session["user_id"]):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="session_id와 user_id가 서로 다른 사용자입니다.",
+            )
+        resolved_user_id = resolved_user_id or session.get("user_id")
+        stored_history = [
+            {"role": item["role"], "content": item["content"]}
+            for item in session.get("messages", [])
+            if item.get("role") in {"user", "assistant", "system"} and item.get("content")
+        ]
+
     patient_context = payload.patient_context
     if _is_placeholder_context(patient_context):
-        if payload.user_id is None:
+        if resolved_user_id is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="patient_context가 없으면 user_id가 필요합니다.",
             )
-        patient_context = _fetch_patient_context_from_core(payload.user_id)
+        patient_context = _fetch_patient_context_from_core(resolved_user_id)
+
+    if payload.save_history:
+        if session_id is None:
+            if resolved_user_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="save_history가 true이면 user_id가 필요합니다.",
+                )
+            session_id = _create_chat_session_in_core(resolved_user_id, title=_build_session_title(payload.message))
 
     patient_context_text = json.dumps(patient_context, ensure_ascii=False, indent=2)
-    conversation_history = _clean_conversation_history(payload.conversation_history)
-    history_text = json.dumps(conversation_history[-6:], ensure_ascii=False, indent=2)
+    request_history = _clean_conversation_history(payload.conversation_history)
+    conversation_history = stored_history + request_history
+    history_text = json.dumps(conversation_history[-8:], ensure_ascii=False, indent=2)
 
     system_prompt = """
 당신은 PillMate의 복약 상담 보조 AI입니다.
@@ -303,7 +375,9 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
 3. 전문의약품 임의 복용을 권하지 않습니다.
 4. 위험 증상이 있으면 약 안내보다 병원 또는 약사 상담을 우선 권합니다.
 5. 답변은 쉬운 한국어로 짧고 명확하게 작성합니다.
-6. 마지막에는 의사 또는 약사 상담이 필요할 수 있음을 안내합니다.
+6. 답변 형식의 제목은 바꾸거나 생략하지 않습니다.
+7. 이전 대화에서 이미 확인한 정보는 이어서 참고하되, 확실하지 않은 내용은 단정하지 않습니다.
+8. 마지막에는 의사 또는 약사 상담이 필요할 수 있음을 안내합니다.
 """
     user_prompt = f"""
 [환자 상태 JSON]
@@ -322,6 +396,9 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
 - 피해야 할 약 또는 조합:
 - 상담이 필요한 경우:
 """
+
+    if payload.save_history and session_id is not None:
+        _save_chat_message_to_core(session_id, "user", payload.message)
 
     try:
         response = openai_client.chat.completions.create(
@@ -342,8 +419,12 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
     if not answer:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="복약 상담 답변이 비어 있습니다.")
 
+    if payload.save_history and session_id is not None:
+        _save_chat_message_to_core(session_id, "assistant", answer)
+
     return MedicationAdviceChatResponse(
-        user_id=payload.user_id,
+        user_id=resolved_user_id,
+        session_id=session_id,
         answer=answer,
         safety_notice=SAFETY_NOTICE,
     )

@@ -22,3 +22,4 @@ class User(Base):
 
     medications = relationship("UserMedication", back_populates="user", cascade="all, delete-orphan")
     alarms = relationship("MedicationAlarm", back_populates="user", cascade="all, delete-orphan")
+    chat_sessions = relationship("ChatSession", back_populates="user", cascade="all, delete-orphan")

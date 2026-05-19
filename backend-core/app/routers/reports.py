@@ -1,35 +1,23 @@
-from datetime import datetime, timedelta
-
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.models.medication_alarm import MedicationAlarm
-from app.models.medication_log import MedicationLog
 from app.models.user import User
 from app.models.user_medication import UserMedication
+from app.services.medication_schedule_service import get_adherence_summary
 from app.utils.pdf_generator import generate_health_report_pdf
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 
 def _build_adherence_summary(db: Session, user_id: int) -> dict:
-    now = datetime.utcnow()
-    start_at = now - timedelta(days=30)
-    logs = (
-        db.query(MedicationLog)
-        .filter(
-            MedicationLog.user_id == user_id,
-            MedicationLog.scheduled_at >= start_at,
-            MedicationLog.scheduled_at <= now,
-        )
-        .all()
-    )
-    scheduled_count = len(logs)
-    taken_count = sum(1 for log in logs if log.status == "taken")
-    missed_count = sum(1 for log in logs if log.status == "missed")
-    skipped_count = sum(1 for log in logs if log.status == "skipped")
-    rate = round((taken_count / scheduled_count) * 100, 1) if scheduled_count else 0
+    adherence = get_adherence_summary(db, user_id, period="monthly")
+    scheduled_count = adherence["scheduled_count"]
+    taken_count = adherence["taken_count"]
+    missed_count = adherence["missed_count"]
+    skipped_count = adherence["skipped_count"]
+    rate = adherence["adherence_rate"]
     summary = (
         f"최근 30일 복약 기록 {scheduled_count}건 중 {taken_count}건을 복용 완료했습니다."
         if scheduled_count
@@ -43,6 +31,8 @@ def _build_adherence_summary(db: Session, user_id: int) -> dict:
         "missed_count": missed_count,
         "skipped_count": skipped_count,
         "summary": summary,
+        "coaching_messages": adherence["coaching_messages"],
+        "missed_time_slots": adherence["missed_time_slots"],
     }
 
 

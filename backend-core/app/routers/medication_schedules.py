@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.schemas.medication_schedule import (
+    MedicationAdherenceSummaryRead,
     MedicationLogRead,
     MedicationLogStatusUpdate,
     MedicationScheduleCreate,
@@ -15,6 +16,7 @@ from app.schemas.medication_schedule import (
 from app.services.medication_schedule_service import (
     create_schedule,
     delete_schedule,
+    get_adherence_summary,
     get_schedule_or_404,
     list_schedules,
     list_today_medications,
@@ -78,3 +80,13 @@ def update_today_medication_status(
     db: Session = Depends(get_db),
 ):
     return set_log_status(db, user_id, schedule_id, target_date, payload)
+
+
+@router.get("/medication-adherence", response_model=MedicationAdherenceSummaryRead)
+def get_medication_adherence(
+    user_id: int,
+    period: str = Query(default="weekly", pattern="^(weekly|monthly)$"),
+    end_date: date | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    return get_adherence_summary(db, user_id, period=period, end_date=end_date)

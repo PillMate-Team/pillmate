@@ -65,3 +65,34 @@ class TodayMedicationRead(BaseModel):
     target_date: date
     scheduled_at: datetime
     status: MedicationLogStatus
+
+
+class MedicationAdherenceBucket(BaseModel):
+    label: str
+    scheduled_count: int
+    taken_count: int
+    missed_count: int
+    skipped_count: int
+    adherence_rate: float
+
+
+class MissedTimeSlotRead(BaseModel):
+    time_of_day: str
+    scheduled_count: int
+    missed_count: int
+    missed_rate: float
+
+
+class MedicationAdherenceSummaryRead(BaseModel):
+    user_id: int
+    period: str
+    start_date: date
+    end_date: date
+    scheduled_count: int
+    taken_count: int
+    missed_count: int
+    skipped_count: int
+    adherence_rate: float
+    buckets: list[MedicationAdherenceBucket] = Field(default_factory=list)
+    missed_time_slots: list[MissedTimeSlotRead] = Field(default_factory=list)
+    coaching_messages: list[str] = Field(default_factory=list)

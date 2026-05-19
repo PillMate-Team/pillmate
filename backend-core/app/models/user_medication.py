@@ -19,3 +19,5 @@ class UserMedication(Base):
 
     user = relationship("User", back_populates="medications")
     medication = relationship("Medication", back_populates="users")
+    schedules = relationship("MedicationSchedule", back_populates="user_medication", cascade="all, delete-orphan")
+    logs = relationship("MedicationLog", back_populates="user_medication", cascade="all, delete-orphan")

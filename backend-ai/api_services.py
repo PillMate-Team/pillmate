@@ -12,8 +12,11 @@ from openai import OpenAI
 from api_models import (
     DrugSearchResult,
     InteractionAnalysisResponse,
+    MedicationAdviceDrugCheck,
     MedicationAdviceChatRequest,
     MedicationAdviceChatResponse,
+    MedicationAdviceSafetySignal,
+    MedicationAdviceStructuredAnswer,
     MedicationAnalysisItem,
     OCRAnalysisResponse,
 )
@@ -39,6 +42,23 @@ from services.ocr_service import extract_text_from_image
 openai_client = OpenAI(api_key=OPENAI_API_KEY)
 
 SAFETY_NOTICE = "PillMate 답변은 진단이나 처방이 아닌 복약 상담 보조 정보입니다. 증상이 심하거나 복용 전 불안한 점이 있으면 의사 또는 약사와 상담하세요."
+DANGER_SYMPTOM_RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    ("breathing_difficulty", ("숨이 안", "숨쉬기", "호흡곤란", "호흡 곤란", "쌕쌕", "목이 붓"), "호흡 곤란은 즉시 진료가 필요한 증상일 수 있습니다."),
+    ("chest_pain", ("가슴 통증", "흉통", "가슴이 아", "가슴 답답"), "가슴 통증이나 심한 답답함은 응급 평가가 필요할 수 있습니다."),
+    ("severe_allergy", ("두드러기", "얼굴 붓", "입술 붓", "혀 붓", "아나필락", "전신 발진"), "알레르기 반응이 의심되면 즉시 의료진에게 확인해야 합니다."),
+    ("bleeding", ("피 토", "혈변", "검은 변", "소변에 피", "출혈", "멍이 계속"), "출혈 증상은 약물 영향일 수 있어 빠른 상담이 필요합니다."),
+    ("neurologic", ("의식", "실신", "마비", "말이 어눌", "경련", "발작"), "신경학적 이상 증상은 응급 상황일 수 있습니다."),
+    ("high_fever", ("고열", "열이 39", "열이 계속", "심한 오한"), "고열이 지속되면 감염이나 약물 이상반응 확인이 필요합니다."),
+    ("severe_pain", ("참기 힘든 통증", "극심한 통증", "심한 복통", "심한 두통"), "심한 통증은 원인 확인이 우선입니다."),
+)
+
+ANSWER_SECTION_KEYS = {
+    "patient_status": ("확인한 환자 상태", "?뺤씤???섏옄 ?곹깭"),
+    "cautions": ("주의해야 할 점", "二쇱쓽?댁빞 ????"),
+    "possible_ingredients_or_medicines": ("일반적으로 고려 가능한 성분/약", "?쇰컲?곸쑝濡?怨좊젮?????덈뒗 ?깅텇/??"),
+    "harmful_combinations": ("피해야 할 성분 또는 조합", "?쇳빐???????먮뒗 議고빀"),
+    "when_to_consult": ("상담이 필요한 경우", "?곷떞???꾩슂??寃쎌슦"),
+}
 
 
 def search_drugs(query: str, limit: int = 10) -> list[DrugSearchResult]:
@@ -320,6 +340,134 @@ def _clean_conversation_history(conversation_history: list[dict[str, str]]) -> l
     ]
 
 
+def _detect_danger_symptoms(message: str) -> list[MedicationAdviceSafetySignal]:
+    normalized = message.lower()
+    signals: list[MedicationAdviceSafetySignal] = []
+    for code, keywords, guidance in DANGER_SYMPTOM_RULES:
+        if any(keyword.lower() in normalized for keyword in keywords):
+            signals.append(MedicationAdviceSafetySignal(keyword=code, guidance=guidance))
+    return signals
+
+
+def _extract_drug_names_from_message(message: str) -> list[str]:
+    if not OPENAI_API_KEY:
+        return []
+    try:
+        names = extract_drug_names(message, OPENAI_API_KEY, OPENAI_MODEL)
+    except Exception:
+        return []
+
+    deduped: list[str] = []
+    for name in names:
+        cleaned = str(name).strip()
+        if cleaned and cleaned not in deduped:
+            deduped.append(cleaned)
+    return deduped
+
+
+def _extract_existing_drug_names(patient_context: dict) -> list[str]:
+    names: list[str] = []
+    current_medications = patient_context.get("current_medications") or []
+    if isinstance(current_medications, list):
+        for item in current_medications:
+            name = item.get("name") if isinstance(item, dict) else item
+            cleaned = str(name).strip() if name else ""
+            if cleaned and cleaned != "-" and cleaned not in names:
+                names.append(cleaned)
+    return names
+
+
+def _build_chat_drug_check(patient_context: dict, detected_drug_names: list[str]) -> MedicationAdviceDrugCheck | None:
+    existing_drug_names = _extract_existing_drug_names(patient_context)
+    if not detected_drug_names:
+        return MedicationAdviceDrugCheck(
+            detected_drug_names=[],
+            existing_drug_names=existing_drug_names,
+            checked_drug_names=[],
+            status="no_new_drug_detected",
+        )
+
+    checked_drug_names = existing_drug_names[:]
+    for name in detected_drug_names:
+        if name not in checked_drug_names:
+            checked_drug_names.append(name)
+
+    if len(checked_drug_names) < 2:
+        return MedicationAdviceDrugCheck(
+            detected_drug_names=detected_drug_names,
+            existing_drug_names=existing_drug_names,
+            checked_drug_names=checked_drug_names,
+            status="not_enough_drugs_to_check",
+        )
+
+    try:
+        result = run_interaction_pipeline(checked_drug_names, include_ai=True)
+    except Exception as exc:
+        return MedicationAdviceDrugCheck(
+            detected_drug_names=detected_drug_names,
+            existing_drug_names=existing_drug_names,
+            checked_drug_names=checked_drug_names,
+            status="check_failed",
+            error=str(exc),
+        )
+
+    return MedicationAdviceDrugCheck(
+        detected_drug_names=detected_drug_names,
+        existing_drug_names=existing_drug_names,
+        checked_drug_names=result["drug_names"],
+        item_codes={key: str(value) for key, value in result["item_codes"].items()},
+        dur_warnings=result["dur_warnings"],
+        ai_report=result["ai_report"],
+        status="checked",
+    )
+
+
+def _format_drug_check_for_prompt(drug_check: MedicationAdviceDrugCheck | None) -> str:
+    if drug_check is None:
+        return "No drug check was run."
+    return json.dumps(drug_check.model_dump(), ensure_ascii=False, indent=2)
+
+
+def _parse_structured_answer(
+    answer: str,
+    danger_symptoms: list[MedicationAdviceSafetySignal],
+    detected_drug_names: list[str],
+) -> MedicationAdviceStructuredAnswer:
+    values: dict[str, str | None] = {key: None for key in ANSWER_SECTION_KEYS}
+    current_key: str | None = None
+    buffer: list[str] = []
+
+    def flush() -> None:
+        if current_key:
+            values[current_key] = "\n".join(buffer).strip() or None
+
+    for raw_line in answer.splitlines():
+        line = raw_line.strip()
+        matched_key = None
+        for key, labels in ANSWER_SECTION_KEYS.items():
+            if any(label in line for label in labels):
+                matched_key = key
+                break
+        if matched_key:
+            flush()
+            current_key = matched_key
+            _, _, remainder = line.partition(":")
+            buffer = [remainder.strip()] if remainder.strip() else []
+        elif current_key:
+            buffer.append(raw_line)
+    flush()
+
+    return MedicationAdviceStructuredAnswer(
+        patient_status=values["patient_status"],
+        cautions=values["cautions"],
+        possible_ingredients_or_medicines=values["possible_ingredients_or_medicines"],
+        harmful_combinations=values["harmful_combinations"],
+        when_to_consult=values["when_to_consult"],
+        danger_symptoms=danger_symptoms,
+        detected_drug_names=detected_drug_names,
+    )
+
+
 def generate_medication_advice(payload: MedicationAdviceChatRequest) -> MedicationAdviceChatResponse:
     if not OPENAI_API_KEY:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="OPENAI_API_KEY가 설정되지 않았습니다.")
@@ -351,6 +499,10 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
             )
         patient_context = _fetch_patient_context_from_core(resolved_user_id)
 
+    danger_symptoms = _detect_danger_symptoms(payload.message)
+    detected_drug_names = _extract_drug_names_from_message(payload.message)
+    drug_check = _build_chat_drug_check(patient_context, detected_drug_names)
+
     if payload.save_history:
         if session_id is None:
             if resolved_user_id is None:
@@ -364,6 +516,12 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
     request_history = _clean_conversation_history(payload.conversation_history)
     conversation_history = stored_history + request_history
     history_text = json.dumps(conversation_history[-8:], ensure_ascii=False, indent=2)
+    danger_symptom_text = json.dumps(
+        [item.model_dump() for item in danger_symptoms],
+        ensure_ascii=False,
+        indent=2,
+    )
+    drug_check_text = _format_drug_check_for_prompt(drug_check)
 
     system_prompt = """
 당신은 PillMate의 복약 상담 보조 AI입니다.
@@ -378,6 +536,7 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
 6. 답변 형식의 제목은 바꾸거나 생략하지 않습니다.
 7. 이전 대화에서 이미 확인한 정보는 이어서 참고하되, 확실하지 않은 내용은 단정하지 않습니다.
 8. 마지막에는 의사 또는 약사 상담이 필요할 수 있음을 안내합니다.
+9. 위험 증상 신호와 DUR/상호작용 확인 결과가 있으면 답변에 명확히 반영합니다.
 """
     user_prompt = f"""
 [환자 상태 JSON]
@@ -385,6 +544,12 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
 
 [최근 대화 기록]
 {history_text}
+
+[위험 증상 신호]
+{danger_symptom_text}
+
+[새로 언급된 약과 DUR 확인 결과]
+{drug_check_text}
 
 [사용자 질문]
 {payload.message}
@@ -422,10 +587,17 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
     if payload.save_history and session_id is not None:
         _save_chat_message_to_core(session_id, "assistant", answer)
 
+    structured_answer = None
+    if payload.include_structured_response:
+        structured_answer = _parse_structured_answer(answer, danger_symptoms, detected_drug_names)
+
     return MedicationAdviceChatResponse(
         user_id=resolved_user_id,
         session_id=session_id,
         answer=answer,
         safety_notice=SAFETY_NOTICE,
+        danger_symptoms=danger_symptoms,
+        drug_check=drug_check,
+        structured_answer=structured_answer,
     )
  

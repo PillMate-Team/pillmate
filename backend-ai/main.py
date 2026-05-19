@@ -7,7 +7,13 @@ from api_models import (
     InteractionAnalysisResponse,
     MedicationAdviceChatRequest,
     MedicationAdviceChatResponse,
+    OCRCandidateResponse,
     OCRAnalysisResponse,
+    OCRInteractionCheckRequest,
+    OCRInteractionCheckResponse,
+    OCRRegisterSelectionRequest,
+    OCRRegisterSelectionResponse,
+    OCRTextCandidateRequest,
     TextAnalysisRequest,
 )
 from api_services import (
@@ -16,6 +22,12 @@ from api_services import (
     analyze_uploaded_image,
     generate_medication_advice,
     search_drugs,
+)
+from services.ocr_registration_service import (
+    build_ocr_candidates_from_image,
+    build_ocr_candidates_from_text,
+    check_selected_medication_interactions,
+    register_selected_medications,
 )
 
 
@@ -59,6 +71,32 @@ def analyze_text_endpoint(payload: TextAnalysisRequest):
         user_id=payload.user_id,
         save_to_db=payload.save_to_db,
     )
+
+
+@app.post("/ocr/candidates/image", response_model=OCRCandidateResponse)
+async def ocr_image_candidates_endpoint(
+    file: UploadFile = File(...),
+    limit_per_drug: int = Form(default=5),
+):
+    return await build_ocr_candidates_from_image(file, limit_per_drug=limit_per_drug)
+
+
+@app.post("/ocr/candidates/text", response_model=OCRCandidateResponse)
+def ocr_text_candidates_endpoint(payload: OCRTextCandidateRequest):
+    return build_ocr_candidates_from_text(
+        payload.extracted_text,
+        limit_per_drug=payload.limit_per_drug,
+    )
+
+
+@app.post("/ocr/register-selection", response_model=OCRRegisterSelectionResponse)
+def ocr_register_selection_endpoint(payload: OCRRegisterSelectionRequest):
+    return register_selected_medications(payload)
+
+
+@app.post("/ocr/interaction-check", response_model=OCRInteractionCheckResponse)
+def ocr_interaction_check_endpoint(payload: OCRInteractionCheckRequest):
+    return check_selected_medication_interactions(payload)
 
 
 @app.post("/interactions", response_model=InteractionAnalysisResponse)

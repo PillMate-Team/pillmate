@@ -1,5 +1,5 @@
 from app.database import Base, engine
-from app.models import medication, user, user_medication  # noqa: F401
+import app.models  # noqa: F401
 
 
 def setup_db():

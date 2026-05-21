@@ -5,9 +5,35 @@ from app.database import get_db
 from app.models.medication_alarm import MedicationAlarm
 from app.models.user import User
 from app.models.user_medication import UserMedication
+from app.services.medication_schedule_service import get_adherence_summary
 from app.utils.pdf_generator import generate_health_report_pdf
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
+
+
+def _build_adherence_summary(db: Session, user_id: int) -> dict:
+    adherence = get_adherence_summary(db, user_id, period="monthly")
+    scheduled_count = adherence["scheduled_count"]
+    taken_count = adherence["taken_count"]
+    missed_count = adherence["missed_count"]
+    skipped_count = adherence["skipped_count"]
+    rate = adherence["adherence_rate"]
+    summary = (
+        f"최근 30일 복약 기록 {scheduled_count}건 중 {taken_count}건을 복용 완료했습니다."
+        if scheduled_count
+        else "아직 복약 기록이 없습니다. 오늘 복약 체크부터 기록을 쌓을 수 있습니다."
+    )
+    return {
+        "period": "최근 30일",
+        "rate": rate,
+        "scheduled_count": scheduled_count,
+        "taken_on_time_count": taken_count,
+        "missed_count": missed_count,
+        "skipped_count": skipped_count,
+        "summary": summary,
+        "coaching_messages": adherence["coaching_messages"],
+        "missed_time_slots": adherence["missed_time_slots"],
+    }
 
 
 def _build_report_data(db: Session, user_id: int) -> dict:
@@ -104,14 +130,7 @@ def _build_report_data(db: Session, user_id: int) -> dict:
         },
         "current_medications": current_medications,
         "medication_alarms": alarm_items,
-        "adherence": {
-            "period": "최근 30일",
-            "rate": 0,
-            "scheduled_count": 0,
-            "taken_on_time_count": 0,
-            "missed_count": 0,
-            "summary": "아직 복용 기록 테이블이 연결되지 않아 순응도 통계는 준비 중입니다.",
-        },
+        "adherence": _build_adherence_summary(db, user.id),
         "warnings": warnings,
         "ai_patient_summary": ai_patient_summary,
         "ai_consultation_prompt": ai_consultation_prompt,

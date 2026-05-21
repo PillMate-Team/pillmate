@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
+import requests
 
 from app.database import get_db
 from app.models.medication import Medication
@@ -14,6 +15,8 @@ from app.services.medication_service import (
 
 router = APIRouter(prefix="/medications", tags=["medications"])
 
+SERVICE_KEY = "ff3f262b74c85dece13306034c188fc17fedd8a7c346a561d44443b17d1c79bd"
+
 
 @router.post("", response_model=MedicationRead, status_code=201)
 def create_medication_endpoint(payload: MedicationCreate, db: Session = Depends(get_db)):
@@ -26,10 +29,39 @@ def list_medications(
     db: Session = Depends(get_db),
 ):
     query = db.query(Medication)
+
     if q:
         pattern = f"%{q}%"
-        query = query.filter((Medication.drug_name.ilike(pattern)) | (Medication.manufacturer.ilike(pattern)))
+        query = query.filter(
+            (Medication.drug_name.ilike(pattern)) |
+            (Medication.manufacturer.ilike(pattern))
+        )
+
     return query.order_by(Medication.id.asc()).all()
+
+
+@router.get("/search/drug")
+def search_drug(item_name: str = Query(...)):
+    url = "https://apis.data.go.kr/1471000/DrbEasyDrugInfoService/getDrbEasyDrugList"
+
+    params = {
+        "serviceKey": SERVICE_KEY,
+        "pageNo": 1,
+        "numOfRows": 10,
+        "itemName": item_name,
+        "type": "json",
+    }
+
+    response = requests.get(url, params=params)
+
+    data = response.json()
+
+    items = data.get("body", {}).get("items", [])
+
+    if isinstance(items, dict):
+        items = [items]
+
+    return items
 
 
 @router.get("/item-seq/{item_seq}", response_model=MedicationRead)

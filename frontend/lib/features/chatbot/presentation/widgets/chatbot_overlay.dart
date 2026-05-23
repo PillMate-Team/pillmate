@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
 import 'package:lucide_icons/lucide_icons.dart';
-import 'package:pillmate_flutter/core/network/api_client.dart';
 import 'package:pillmate_flutter/core/theme/app_theme.dart';
 
 class ChatBotOverlay extends StatefulWidget {
-  const ChatBotOverlay({super.key});
+  final List<dynamic> myMeds;
+  final String userName;
+
+  const ChatBotOverlay(
+      {super.key, required this.myMeds, required this.userName});
 
   @override
   State<ChatBotOverlay> createState() => _ChatBotOverlayState();
@@ -22,16 +27,8 @@ class _ChatBotOverlayState extends State<ChatBotOverlay>
       "content": "안녕하세요! PillMate AI 상담사입니다. 복약 방법이나 약물 상호작용에 대해 궁금한 점이 있으신가요?",
     },
   ];
-  final ApiClient _apiClient = ApiClient();
 
-  void _toggleChat() {
-    setState(() {
-      _isOpen = !_isOpen;
-    });
-    if (_isOpen) {
-      _scrollToBottom();
-    }
-  }
+  void _toggleChat() => setState(() => _isOpen = !_isOpen);
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -57,17 +54,62 @@ class _ChatBotOverlayState extends State<ChatBotOverlay>
     _scrollToBottom();
 
     try {
-      final response = await _apiClient.post(
-        '/api/chat',
-        data: {"message": text},
+      // 대화 기록을 스키마에 맞게 매핑
+      final history = _messages
+          .map((m) => {
+                "additionalProp1": m['role'] == 'user' ? 'user' : 'ai',
+                "additionalProp2": m['content'] ?? "",
+                "additionalProp3": DateTime.now().toIso8601String(),
+              })
+          .toList();
+
+      final response = await http.post(
+        Uri.parse('http://10.0.2.2:8001/chat/medication-advice'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          "user_id": 7,
+          "session_id": DateTime.now().millisecondsSinceEpoch,
+          "message": text,
+          "patient_context": {
+            // "medications": widget.myMeds,
+            // "user_name": widget.userName,
+          },
+          "conversation_history": history,
+          "save_history": false,
+          //"include_structured_response": false
+        }),
       );
-      setState(() {
-        _messages.add({"role": "ai", "content": response.data['response']});
-        _isTyping = false;
-      });
+
+      if (response.statusCode == 200) {
+        final Map<String, dynamic> data =
+            jsonDecode(utf8.decode(response.bodyBytes));
+
+        // 서버 응답 스키마의 'answer' 필드를 가져오고, 'safety_notice'도 함께 표시
+        final String aiAnswer = data['answer'] ?? "답변을 생성할 수 없습니다.";
+        final String safetyNotice = data['safety_notice'] ?? "";
+
+        setState(() {
+          _messages.add({
+            "role": "ai",
+            "content": safetyNotice.isNotEmpty
+                ? "$aiAnswer\n\n[주의사항]\n$safetyNotice"
+                : aiAnswer
+          });
+          _isTyping = false;
+        });
+      } else {
+        // 서버에서 200이 아닌 응답이 왔을 때의 처리 (에러 발생 시)
+        setState(() {
+          _messages.add({
+            "role": "ai",
+            "content": "서버 응답 오류가 발생했습니다. (상태 코드: ${response.statusCode})"
+          });
+          _isTyping = false;
+        });
+      }
     } catch (e) {
       setState(() {
-        _messages.add({"role": "ai", "content": "죄송합니다. 서버와 통신 중 오류가 발생했습니다."});
+        _messages.add({"role": "ai", "content": "죄송합니다. 서버와 연결할 수 없습니다."});
         _isTyping = false;
       });
     }

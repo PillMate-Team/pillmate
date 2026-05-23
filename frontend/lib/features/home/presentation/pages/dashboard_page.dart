@@ -88,7 +88,12 @@ class _DashboardPageState extends State<DashboardPage> {
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundSlate,
-      floatingActionButton: const ChatBotOverlay(),
+      floatingActionButton: _isLoading
+          ? const SizedBox() // 로딩 중에는 챗봇을 숨깁니다.
+          : ChatBotOverlay(
+              myMeds: registeredMeds, // 위에서 정의한 List<Map<String, dynamic>> 변수
+              userName: displayName, // 위에서 정의한 String 변수
+            ),
       appBar: AppBar(
         automaticallyImplyLeading: false,
         title: const Text("PillMate DUR",

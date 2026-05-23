@@ -155,11 +155,10 @@ def analyze_interactions_endpoint(payload: InteractionAnalysisRequest):
 # =========================
 # AI Medication Chat
 # =========================
-@app.post(
-    "/chat/medication-advice",
-    response_model=MedicationAdviceChatResponse,
-)
-def medication_advice_chat_endpoint(
-    payload: MedicationAdviceChatRequest,
-):
-    return generate_medication_advice(payload)
+@app.post("/chat/medication-advice", response_model=MedicationAdviceChatResponse)
+def medication_advice_chat_endpoint(payload: MedicationAdviceChatRequest):
+    try:
+        return generate_medication_advice(payload)
+    except Exception as e:
+        print(f"!!! 에러 발생: {e}")  # 👈 터미널에 에러 내용 출력
+        raise e

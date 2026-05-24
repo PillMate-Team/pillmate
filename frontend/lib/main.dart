@@ -7,6 +7,7 @@ import 'package:pillmate_flutter/features/auth/presentation/pages/login_page.dar
 import 'package:pillmate_flutter/features/profile/presentation/pages/profile_page.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const PillMateApp());
 }
 
@@ -25,10 +26,12 @@ class PillMateApp extends StatelessWidget {
 }
 
 class MainScreen extends StatefulWidget {
+  final int userId;
   final String userName;
 
   const MainScreen({
     super.key,
+    required this.userId,
     required this.userName,
   });
 
@@ -42,9 +45,15 @@ class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) {
     final List<Widget> pages = [
-      const SchedulePage(),
-      DashboardPage(userName: widget.userName), // 챗봇이 포함된 대시보드
-      MyProfilePage(userName: widget.userName),
+      SchedulePage(userId: widget.userId),
+      DashboardPage(
+        userId: widget.userId,
+        userName: widget.userName,
+      ), // 챗봇이 포함된 대시보드
+      MyProfilePage(
+        userId: widget.userId,
+        userName: widget.userName,
+      ),
     ];
 
     return Scaffold(

@@ -5,12 +5,14 @@ import 'package:pillmate_flutter/features/search/presentation/pages/search_page.
 import 'package:pillmate_flutter/features/report/presentation/pages/health_report_page.dart';
 import 'package:pillmate_flutter/features/chatbot/presentation/widgets/chatbot_overlay.dart';
 import 'package:pillmate_flutter/features/home/presentation/pages/my_meds_page.dart';
+import 'package:pillmate_flutter/features/camera/presentation/pages/camera_screen.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 
 class DashboardPage extends StatefulWidget {
+  final int userId;
   final String? userName;
-  const DashboardPage({super.key, this.userName});
+  const DashboardPage({super.key, required this.userId, this.userName});
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -32,7 +34,7 @@ class _DashboardPageState extends State<DashboardPage> {
   // 👤 백엔드 유저 데이터 가져오기
   Future<void> _fetchBackendUserData() async {
     try {
-      final url = Uri.parse('http://10.0.2.2:8000/users/7');
+      final url = Uri.parse('http://10.0.2.2:8000/users/${widget.userId}');
       final response = await http.get(url);
       if (response.statusCode == 200) {
         final Map<String, dynamic> userData =
@@ -49,7 +51,8 @@ class _DashboardPageState extends State<DashboardPage> {
   // 💊 백엔드 약 목록 가져오기
   Future<void> _fetchUserMedications() async {
     try {
-      final url = Uri.parse('http://10.0.2.2:8000/users/7/medications');
+      final url =
+          Uri.parse('http://10.0.2.2:8000/users/${widget.userId}/medications');
       final response = await http.get(url);
       if (response.statusCode == 200) {
         final List<dynamic> fetchedList =
@@ -91,6 +94,7 @@ class _DashboardPageState extends State<DashboardPage> {
       floatingActionButton: _isLoading
           ? const SizedBox() // 로딩 중에는 챗봇을 숨깁니다.
           : ChatBotOverlay(
+              userId: widget.userId,
               myMeds: registeredMeds, // 위에서 정의한 List<Map<String, dynamic>> 변수
               userName: displayName, // 위에서 정의한 String 변수
             ),
@@ -223,22 +227,33 @@ class _DashboardPageState extends State<DashboardPage> {
           Navigator.push(
             context,
             MaterialPageRoute(
-              // 사용자 ID가 7번이라고 하셨으므로 7을 전달합니다.
-              builder: (context) => const MyMedsPage(userId: 7),
+              builder: (context) => MyMedsPage(userId: widget.userId),
             ),
           );
         }),
-        _buildMenuCard("복용약 등록", LucideIcons.plusCircle, Colors.teal, () {}),
+        _buildMenuCard("복용약 등록", LucideIcons.plusCircle, Colors.teal, () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (context) => CameraScreen(userId: widget.userId)),
+          ).then((value) {
+            if (value == true) _fetchUserMedications();
+          });
+        }),
         _buildMenuCard("리포트 (PDF)", LucideIcons.fileText, Colors.orange, () {
           Navigator.push(
               context,
               MaterialPageRoute(
                   builder: (context) => HealthReportPage(
-                      userName: displayName, meds: registeredMeds)));
+                      userId: widget.userId,
+                      userName: displayName,
+                      meds: registeredMeds)));
         }),
         _buildMenuCard("약 검색", LucideIcons.search, Colors.blue, () {
-          Navigator.push(context,
-              MaterialPageRoute(builder: (context) => const SearchPage()));
+          Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (context) => SearchPage(userId: widget.userId)));
         }),
       ],
     );

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
+import 'package:pillmate_flutter/core/session/session_manager.dart';
 import 'package:pillmate_flutter/core/theme/app_theme.dart';
 import 'package:pillmate_flutter/main.dart';
 import 'package:pillmate_flutter/features/auth/presentation/pages/signup_page.dart';
@@ -20,7 +21,7 @@ class _LoginPageState extends State<LoginPage> {
 
   // 💡 실제 백엔드 연동을 위한 로그인 함수
   Future<void> _handleLogin() async {
-    final email = _emailController.text;
+    final email = _emailController.text.trim();
     final password = _passwordController.text;
 
     if (email.isEmpty || password.isEmpty) {
@@ -40,26 +41,39 @@ class _LoginPageState extends State<LoginPage> {
         }),
       );
 
+      if (!mounted) return;
+
       if (response.statusCode == 200) {
         // 2. 응답 데이터에서 'name' 추출 (서버 응답 구조에 맞게 수정 필요)
 
         final responseData = jsonDecode(utf8.decode(response.bodyBytes));
-        final String userName = responseData['user']['name'] ?? "사용자";
+        final user = responseData['user'] as Map<String, dynamic>;
+        final int userId = user['id'] as int;
+        final String userName = user['name'] ?? "사용자";
+
+        await SessionManager.saveUser(userId: userId, userName: userName);
+        if (!mounted) return;
 
         // 3. 성공 시 이름을 들고 메인 화면으로 이동
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(
-            builder: (context) => MainScreen(userName: userName),
+            builder: (context) =>
+                MainScreen(userId: userId, userName: userName),
           ),
           (route) => false,
         );
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("로그인 실패: 이메일 또는 비밀번호를 확인하세요.")));
+        final responseData = jsonDecode(utf8.decode(response.bodyBytes));
+        final detail = responseData['detail'] ?? "이메일 또는 비밀번호를 확인하세요.";
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text("로그인 실패: $detail")));
       }
     } catch (e) {
-      print("에러 발생: $e");
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("서버에 연결할 수 없습니다. 백엔드 실행 상태를 확인해주세요.")),
+      );
     }
   }
 
@@ -177,9 +191,9 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                     elevation: 0,
                   ),
-                  child: Row(
+                  child: const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
-                    children: const [
+                    children: [
                       Text(
                         "N",
                         style: TextStyle(
@@ -217,9 +231,9 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                     elevation: 0,
                   ),
-                  child: Row(
+                  child: const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
-                    children: const [
+                    children: [
                       Icon(LucideIcons.messageCircle,
                           color: Colors.black87, size: 18),
                       SizedBox(width: 12),

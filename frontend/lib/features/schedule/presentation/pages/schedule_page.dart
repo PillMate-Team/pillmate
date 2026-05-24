@@ -3,9 +3,13 @@ import 'package:lucide_icons/lucide_icons.dart';
 import 'package:pillmate_flutter/core/network/api_client.dart';
 import 'package:pillmate_flutter/core/theme/app_theme.dart';
 import 'package:intl/intl.dart';
+import 'package:pillmate_flutter/features/schedule/presentation/pages/calendar_page.dart';
+import 'package:pillmate_flutter/features/schedule/presentation/pages/add_medication_page.dart';
 
 class SchedulePage extends StatefulWidget {
-  const SchedulePage({super.key});
+  final int userId;
+
+  const SchedulePage({super.key, required this.userId});
 
   @override
   State<SchedulePage> createState() => _SchedulePageState();
@@ -26,45 +30,131 @@ class _SchedulePageState extends State<SchedulePage> {
   Future<void> _fetchSchedules() async {
     setState(() => _isLoading = true);
     try {
-      final response = await _apiClient.get('/api/user/medications');
+      final response = await _apiClient.get(
+        '/users/${widget.userId}/today-medications',
+        queryParameters: {
+          'target_date': DateFormat('yyyy-MM-dd').format(_selectedDate),
+        },
+      );
+      final rawSchedules = response.data is List ? response.data as List : [];
+      final normalizedSchedules = rawSchedules.map(_normalizeSchedule).toList();
+
+      if (normalizedSchedules.isNotEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _schedules = normalizedSchedules;
+          _isLoading = false;
+        });
+        return;
+      }
+
+      final medsResponse =
+          await _apiClient.get('/users/${widget.userId}/medications');
+      final rawMedications =
+          medsResponse.data is List ? medsResponse.data as List : [];
+      if (!mounted) return;
       setState(() {
-        _schedules = response.data;
+        _schedules =
+            rawMedications.map(_normalizeRegisteredMedication).toList();
         _isLoading = false;
       });
     } catch (e) {
       setState(() => _isLoading = false);
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text("일정을 불러오는 데 실패했습니다.")));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text("일정을 불러오는 데 실패했습니다.")));
       }
     }
   }
 
-  Future<void> _toggleMedication(String itemCode, String slot) async {
-    // Optimistic UI Update
+  Map<String, dynamic> _normalizeSchedule(dynamic raw) {
+    // 1. 서버 응답이 { "schedule": {...}, "status": "..." } 구조이므로
+    // 먼저 데이터 객체를 추출합니다.
+    final data = raw as Map<String, dynamic>;
+    final schedule = data['schedule'] as Map<String, dynamic>;
+    final status = data['status']?.toString() ?? 'scheduled'; // 서버가 보내주는 상태값
+
+    final userMedication = schedule['user_medication'] as Map<String, dynamic>?;
+    final medication = userMedication?['medication'] as Map<String, dynamic>?;
+
+    final String slot = schedule['time_of_day']?.toString() ?? 'morning';
+    final String scheduledTimeRaw =
+        schedule['scheduled_time']?.toString() ?? '08:00:00';
+    final String formattedTime = scheduledTimeRaw.split('.').first;
+
+    return {
+      'slot': slot,
+      'item_code': medication?['item_seq']?.toString() ??
+          userMedication?['id']?.toString() ??
+          schedule['id']?.toString() ??
+          '',
+      'item_name': medication?['drug_name']?.toString() ?? '이름 없음',
+      'intake_time': formattedTime,
+      'dosage': userMedication?['dosage']?.toString() ?? '1정',
+      'meal_timing': schedule['meal_timing']?.toString() ?? '식후',
+      // 2. 하드코딩된 'Pending' 대신 서버에서 계산된 status 값을 사용합니다.
+      'status': status,
+      'user_medication_id': userMedication?['id'],
+      'schedule_id': schedule['id'],
+    };
+  }
+
+  Map<String, dynamic> _normalizeRegisteredMedication(dynamic raw) {
+    final data = raw as Map<String, dynamic>;
+    final medication = data['medication'] as Map<String, dynamic>?;
+
+    return {
+      'slot': 'unscheduled',
+      'item_code':
+          medication?['item_seq']?.toString() ?? data['id']?.toString() ?? '',
+      'item_name': medication?['drug_name']?.toString() ?? '이름 없음',
+      'intake_time': '일정 미설정',
+      'dosage': data['dosage']?.toString() ?? '1정',
+      'meal_timing': data['frequency']?.toString() ?? '등록됨',
+      'status': 'scheduled',
+      'user_medication_id': data['id'],
+      'schedule_id': null,
+    };
+  }
+
+  Future<void> _toggleMedication(Map<String, dynamic> item) async {
+    final scheduleId = item['schedule_id'];
+    if (scheduleId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("먼저 복약 시간을 등록해주세요.")),
+      );
+      return;
+    }
+
+    final previousStatus = item['status']?.toString() ?? 'scheduled';
+    final nextStatus = previousStatus == "taken" ? "scheduled" : "taken";
+
+    // 1. Optimistic UI Update: 서버 응답 전 즉시 UI 반영
     setState(() {
       final index = _schedules.indexWhere(
-        (s) => s['item_code'] == itemCode && s['slot'] == slot,
+        (s) => s['schedule_id'] == scheduleId,
       );
       if (index != -1) {
-        _schedules[index]['status'] =
-            _schedules[index]['status'] == "Taken" ? "Pending" : "Taken";
+        _schedules[index]['status'] = nextStatus;
       }
     });
 
+    // 2. 서버 연동
     try {
-      await _apiClient.patch(
-        '/api/user/medications/toggle',
-        data: {'item_code': itemCode, 'slot': slot},
+      await _apiClient.post(
+        '/users/${widget.userId}/today-medications/$scheduleId/status',
+        queryParameters: {
+          'target_date': DateFormat('yyyy-MM-dd').format(_selectedDate),
+        },
+        data: {'status': nextStatus},
       );
     } catch (e) {
-      // Revert on error
+      // 3. 에러 발생 시 원래 상태로 복구
       _fetchSchedules();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text("상태 업데이트에 실패했습니다.")));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("상태 업데이트에 실패했습니다.")),
+        );
       }
     }
   }
@@ -82,17 +172,25 @@ class _SchedulePageState extends State<SchedulePage> {
               child: _isLoading
                   ? const Center(
                       child: CircularProgressIndicator(
-                        color: AppTheme.primaryBlue,
-                      ),
-                    )
+                          color: AppTheme.primaryBlue))
                   : _buildScheduleTimeline(),
             ),
           ],
         ),
       ),
+// SchedulePage 내의 build 메서드 안
       floatingActionButton: FloatingActionButton(
         onPressed: () {
-          // Navigator.push(context, MaterialPageRoute(builder: (context) => const AddMedicationPage()));
+          // AddMedicationPage로 화면 이동
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => AddMedicationPage(userId: widget.userId),
+            ),
+          ).then((value) {
+            // 등록 페이지에서 돌아왔을 때 스케줄 목록을 새로고침
+            _fetchSchedules();
+          });
         },
         backgroundColor: AppTheme.primaryBlue,
         child: const Icon(LucideIcons.plus, color: Colors.white),
@@ -109,42 +207,33 @@ class _SchedulePageState extends State<SchedulePage> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                DateFormat('MMMM yyyy').format(_selectedDate).toUpperCase(),
-                style: const TextStyle(
-                  color: Colors.grey,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                ),
-              ),
-              const Text(
-                "복약 알림",
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-              ),
+              Text(DateFormat('MMMM yyyy').format(_selectedDate).toUpperCase(),
+                  style: const TextStyle(
+                      color: Colors.grey,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12)),
+              const Text("복약 알림",
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
             ],
           ),
           TextButton.icon(
-            onPressed: () {},
-            icon: const Icon(
-              LucideIcons.calendar,
-              size: 18,
-              color: AppTheme.primaryBlue,
-            ),
-            label: const Text(
-              "CALENDAR VIEW",
-              style: TextStyle(
-                color: AppTheme.primaryBlue,
-                fontWeight: FontWeight.bold,
-                fontSize: 12,
-              ),
-            ),
+            onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (context) => const CalendarPage())), // 페이지 이동
+            icon: const Icon(LucideIcons.calendar,
+                size: 18, color: AppTheme.primaryBlue),
+            label: const Text("CALENDAR VIEW",
+                style: TextStyle(
+                    color: AppTheme.primaryBlue,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12)),
             style: TextButton.styleFrom(
-              backgroundColor: AppTheme.secondaryBlue,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
+                backgroundColor: AppTheme.secondaryBlue,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10))),
           ),
         ],
       ),
@@ -163,10 +252,15 @@ class _SchedulePageState extends State<SchedulePage> {
           final date = DateTime.now().add(
             Duration(days: index - DateTime.now().weekday + 1),
           );
-          final isSelected = date.day == _selectedDate.day;
+          final isSelected = date.year == _selectedDate.year &&
+              date.month == _selectedDate.month &&
+              date.day == _selectedDate.day;
 
           return GestureDetector(
-            onTap: () => setState(() => _selectedDate = date),
+            onTap: () {
+              setState(() => _selectedDate = date);
+              _fetchSchedules();
+            },
             child: Container(
               width: 55,
               margin: const EdgeInsets.symmetric(horizontal: 5),
@@ -231,9 +325,13 @@ class _SchedulePageState extends State<SchedulePage> {
     // Grouping by slot
     final Map<String, List<dynamic>> grouped = {
       "morning": [],
+      "afternoon": [],
       "lunch": [],
+      "evening": [],
       "dinner": [],
+      "night": [],
       "bedtime": [],
+      "unscheduled": [],
     };
 
     for (var s in _schedules) {
@@ -247,12 +345,20 @@ class _SchedulePageState extends State<SchedulePage> {
       children: [
         if (grouped["morning"]!.isNotEmpty)
           _buildTimeSection("☀️ MORNING", "06:00 - 10:00", grouped["morning"]!),
+        if (grouped["afternoon"]!.isNotEmpty)
+          _buildTimeSection("🍴 LUNCH", "11:00 - 14:00", grouped["afternoon"]!),
         if (grouped["lunch"]!.isNotEmpty)
           _buildTimeSection("🍴 LUNCH", "11:00 - 14:00", grouped["lunch"]!),
+        if (grouped["evening"]!.isNotEmpty)
+          _buildTimeSection("🌙 DINNER", "18:00 - 21:00", grouped["evening"]!),
         if (grouped["dinner"]!.isNotEmpty)
           _buildTimeSection("🌙 DINNER", "18:00 - 21:00", grouped["dinner"]!),
+        if (grouped["night"]!.isNotEmpty)
+          _buildTimeSection("🛌 BEDTIME", "22:00 - 01:00", grouped["night"]!),
         if (grouped["bedtime"]!.isNotEmpty)
           _buildTimeSection("🛌 BEDTIME", "22:00 - 01:00", grouped["bedtime"]!),
+        if (grouped["unscheduled"]!.isNotEmpty)
+          _buildTimeSection("등록된 약", "복약 시간 미설정", grouped["unscheduled"]!),
         const SizedBox(height: 80),
       ],
     );
@@ -293,7 +399,9 @@ class _SchedulePageState extends State<SchedulePage> {
   }
 
   Widget _buildMedicationCard(Map<String, dynamic> item) {
-    final bool isTaken = item['status'] == "Taken";
+    final status = item['status']?.toString().toLowerCase();
+    final bool isTaken = status == "taken";
+    final bool hasSchedule = item['schedule_id'] != null;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -313,7 +421,7 @@ class _SchedulePageState extends State<SchedulePage> {
         child: Row(
           children: [
             GestureDetector(
-              onTap: () => _toggleMedication(item['item_code'], item['slot']),
+              onTap: () => _toggleMedication(item),
               child: Container(
                 width: 28,
                 height: 28,
@@ -327,7 +435,10 @@ class _SchedulePageState extends State<SchedulePage> {
                 ),
                 child: isTaken
                     ? const Icon(Icons.check, size: 20, color: Colors.white)
-                    : null,
+                    : hasSchedule
+                        ? null
+                        : Icon(LucideIcons.clock,
+                            size: 16, color: Colors.grey[400]),
               ),
             ),
             const SizedBox(width: 16),

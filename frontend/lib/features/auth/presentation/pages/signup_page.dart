@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:pillmate_flutter/core/theme/app_theme.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
 
 class SignupPage extends StatefulWidget {
   const SignupPage({super.key});
@@ -26,6 +28,87 @@ class _SignupPageState extends State<SignupPage> {
   // 알레르기 선택 상태 관리
   final List<String> _allergies = ["항생제", "견과류", "갑각류", "유당불내증"];
   final List<String> _selectedAllergies = [];
+  bool _isSubmitting = false;
+
+  String? _joinValues(TextEditingController controller, List<String> selected) {
+    final values = <String>[
+      ...selected,
+      ...controller.text
+          .split(',')
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty),
+    ];
+
+    if (values.isEmpty) return null;
+    return values.toSet().join(', ');
+  }
+
+  Future<void> _handleSignup() async {
+    final name = _nameController.text.trim();
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    final confirmPassword = _confirmPasswordController.text;
+
+    if (name.isEmpty || email.isEmpty || password.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("이름, 이메일, 비밀번호를 입력해주세요.")),
+      );
+      return;
+    }
+
+    if (password != confirmPassword) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("비밀번호가 일치하지 않습니다.")),
+      );
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
+
+    try {
+      final response = await http.post(
+        Uri.parse('http://10.0.2.2:8000/users'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'name': name,
+          'email': email,
+          'password': password,
+          'allergies': _joinValues(_allergyController, _selectedAllergies),
+          'chronic_diseases':
+              _joinValues(_diseaseController, _selectedDiseases),
+        }),
+      );
+
+      if (!mounted) return;
+
+      if (response.statusCode == 201) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("회원가입이 완료되었습니다! 로그인해주세요."),
+            backgroundColor: AppTheme.primaryBlue,
+            duration: Duration(seconds: 2),
+          ),
+        );
+        Navigator.pop(context);
+        return;
+      }
+
+      final responseData = jsonDecode(utf8.decode(response.bodyBytes));
+      final detail = responseData['detail'] ?? "회원가입에 실패했습니다.";
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("회원가입 실패: $detail")),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("서버에 연결할 수 없습니다. 백엔드 실행 상태를 확인해주세요.")),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -200,22 +283,8 @@ class _SignupPageState extends State<SignupPage> {
               width: double.infinity,
               height: 56,
               child: ElevatedButton(
-                // 💡 [핵심 수정] 약관 체크 시 작동할 내비게이션 및 안내 로직을 명확히 심었습니다.
-                onPressed: _isTermsChecked
-                    ? () {
-                        // 1. 하단에 가입 완료 안내 메시지 띄우기
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text("회원가입이 완료되었습니다! 로그인해주세요."),
-                            backgroundColor: AppTheme.primaryBlue,
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-
-                        // 2. 가입창을 닫고 이전 화면(LoginPage)으로 스무스하게 이동하기
-                        Navigator.pop(context);
-                      }
-                    : null, // 체크 해제 시에는 여전히 버튼 비활성화
+                onPressed:
+                    _isTermsChecked && !_isSubmitting ? _handleSignup : null,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryBlue,
                   disabledBackgroundColor: Colors.grey[300],
@@ -224,7 +293,7 @@ class _SignupPageState extends State<SignupPage> {
                   elevation: 0,
                 ),
                 child: Text(
-                  "회원가입",
+                  _isSubmitting ? "가입 중..." : "회원가입",
                   style: TextStyle(
                       color: _isTermsChecked ? Colors.white : Colors.grey[500],
                       fontSize: 16,

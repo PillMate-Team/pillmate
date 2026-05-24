@@ -5,7 +5,9 @@ import 'package:pillmate_flutter/core/theme/app_theme.dart';
 import 'package:pillmate_flutter/features/search/presentation/pages/medication_details_page.dart';
 
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key});
+  final int userId;
+
+  const SearchPage({super.key, required this.userId});
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -46,9 +48,7 @@ class _SearchPageState extends State<SearchPage> {
   // ➕ [+] 버튼 클릭 시 백엔드 보관함에 약 추가 API 호출
 // ➕ [+] 버튼 클릭 시 백엔드 보관함에 약 추가 API 호출
   Future<void> _addToCabinet(Map<String, dynamic> item) async {
-    // 테스트용 고정 유저 ID
-    final int userId = 7;
-    final String url = '/users/$userId/medications/from-external';
+    final String url = '/users/${widget.userId}/medications/from-external';
 
     try {
       // 💡 백엔드 Request body 스키마 규격에 완벽하게 맞춤 매핑

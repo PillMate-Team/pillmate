@@ -5,11 +5,16 @@ import 'package:lucide_icons/lucide_icons.dart';
 import 'package:pillmate_flutter/core/theme/app_theme.dart';
 
 class ChatBotOverlay extends StatefulWidget {
+  final int userId;
   final List<dynamic> myMeds;
   final String userName;
 
-  const ChatBotOverlay(
-      {super.key, required this.myMeds, required this.userName});
+  const ChatBotOverlay({
+    super.key,
+    required this.userId,
+    required this.myMeds,
+    required this.userName,
+  });
 
   @override
   State<ChatBotOverlay> createState() => _ChatBotOverlayState();
@@ -67,7 +72,7 @@ class _ChatBotOverlayState extends State<ChatBotOverlay>
         Uri.parse('http://10.0.2.2:8001/chat/medication-advice'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
-          "user_id": 7,
+          "user_id": widget.userId,
           "session_id": DateTime.now().millisecondsSinceEpoch,
           "message": text,
           "patient_context": {

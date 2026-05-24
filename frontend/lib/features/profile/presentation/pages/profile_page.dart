@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'package:pillmate_flutter/core/session/session_manager.dart';
 import 'package:pillmate_flutter/features/auth/presentation/pages/login_page.dart';
 
 class MyProfilePage extends StatefulWidget {
+  final int userId;
   final String? userName;
 
-  const MyProfilePage({super.key, this.userName});
+  const MyProfilePage({super.key, required this.userId, this.userName});
 
   @override
   State<MyProfilePage> createState() => _MyProfilePageState();
@@ -24,7 +26,7 @@ class _MyProfilePageState extends State<MyProfilePage> {
   }
 
   Future<void> _fetchUserInfo() async {
-    final url = Uri.parse('http://10.0.2.2:8000/users/7');
+    final url = Uri.parse('http://10.0.2.2:8000/users/${widget.userId}');
     try {
       final response = await http.get(url);
       if (response.statusCode == 200) {
@@ -39,7 +41,9 @@ class _MyProfilePageState extends State<MyProfilePage> {
   }
 
   // 1. 로그아웃 기능
-  void _handleLogout() {
+  Future<void> _handleLogout() async {
+    await SessionManager.clear();
+    if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (context) => const LoginPage()),
       (route) => false,
@@ -81,6 +85,7 @@ class _MyProfilePageState extends State<MyProfilePage> {
         if (response.statusCode == 204) {
           // 204는 성공적인 삭제를 의미함
           if (mounted) {
+            await SessionManager.clear();
             // 3. 삭제 성공 시 로그인 화면으로 이동
             Navigator.of(context).pushAndRemoveUntil(
               MaterialPageRoute(builder: (context) => const LoginPage()),

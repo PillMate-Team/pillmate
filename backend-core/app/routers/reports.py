@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
-from app.models.medication_alarm import MedicationAlarm
+from app.models.medication_schedule import MedicationSchedule
 from app.models.user import User
 from app.models.user_medication import UserMedication
 from app.services.medication_schedule_service import get_adherence_summary
@@ -48,10 +48,12 @@ def _build_report_data(db: Session, user_id: int) -> dict:
         .order_by(UserMedication.id.asc())
         .all()
     )
-    medication_alarms = (
-        db.query(MedicationAlarm)
-        .filter(MedicationAlarm.user_id == user_id)
-        .order_by(MedicationAlarm.intake_time.asc(), MedicationAlarm.id.asc())
+    medication_schedules = (
+        db.query(MedicationSchedule)
+        .join(UserMedication, MedicationSchedule.user_medication_id == UserMedication.id)
+        .options(joinedload(MedicationSchedule.user_medication).joinedload(UserMedication.medication))
+        .filter(UserMedication.user_id == user_id, MedicationSchedule.enabled.is_(True))
+        .order_by(MedicationSchedule.scheduled_time.asc(), MedicationSchedule.id.asc())
         .all()
     )
 
@@ -86,14 +88,16 @@ def _build_report_data(db: Session, user_id: int) -> dict:
             }
         )
 
-    alarm_items = [
+    schedule_items = [
         {
-            "drug_name": alarm.drug_name,
-            "dosage": f"{alarm.dosage}{alarm.unit}",
-            "frequency": f"하루 {alarm.frequency}회",
-            "intake_time": alarm.intake_time.strftime("%H:%M"),
+            "drug_name": schedule.user_medication.medication.drug_name,
+            "dosage": schedule.user_medication.dosage or "-",
+            "frequency": schedule.user_medication.frequency or "-",
+            "meal_timing": schedule.meal_timing or "-",
+            "time_of_day": schedule.time_of_day or "-",
+            "intake_time": schedule.scheduled_time.strftime("%H:%M"),
         }
-        for alarm in medication_alarms
+        for schedule in medication_schedules
     ]
     medication_names = [item["name"] for item in current_medications] or ["등록된 복용 약 없음"]
     warning_summaries = [f"{item['level']}: {item['description']}" for item in warnings]
@@ -107,7 +111,7 @@ def _build_report_data(db: Session, user_id: int) -> dict:
         f"기저질환: {chronic_diseases}",
         f"현재 앓고 있는 질병/증상: {current_conditions}",
         f"현재 복용 중인 약: {', '.join(medication_names)}",
-        f"복용 알림: {len(alarm_items)}건 등록",
+        f"복용 스케줄: {len(schedule_items)}건 등록",
         "주의사항: " + " | ".join(warning_summaries[:3]),
     ]
     ai_consultation_prompt = [
@@ -129,7 +133,8 @@ def _build_report_data(db: Session, user_id: int) -> dict:
             "current_conditions": current_conditions,
         },
         "current_medications": current_medications,
-        "medication_alarms": alarm_items,
+        "medication_alarms": schedule_items,
+        "medication_schedules": schedule_items,
         "adherence": _build_adherence_summary(db, user.id),
         "warnings": warnings,
         "ai_patient_summary": ai_patient_summary,

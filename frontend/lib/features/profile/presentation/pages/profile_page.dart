@@ -78,7 +78,6 @@ class _MyProfilePageState extends State<MyProfilePage> {
 
     if (confirm == true) {
       try {
-        // 2. 실제 API 호출 (하드코딩된 '7' 대신 동적인 userId 사용)
         final url = Uri.parse('http://10.0.2.2:8000/users/$userId');
         final response = await http.delete(url);
 
@@ -130,8 +129,8 @@ class _MyProfilePageState extends State<MyProfilePage> {
             const SizedBox(height: 40),
             _buildInfoRow(LucideIcons.calendar, "생년월일",
                 "${userData?['birth_year'] ?? '정보없음'}년생"),
-            _buildInfoRow(LucideIcons.users, "성별",
-                userData?['gender'] == 'man' ? '남성' : '여성'),
+            _buildInfoRow(
+                LucideIcons.users, "성별", userData?['gender'] ?? '정보없음'),
             const Divider(height: 40),
             _buildSectionTitle("의료정보 관리", LucideIcons.activity),
             _buildInfoRow(LucideIcons.alertCircle, "기저질환",

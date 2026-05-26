@@ -18,6 +18,8 @@ class _SignupPageState extends State<SignupPage> {
   final _confirmPasswordController = TextEditingController();
   final _diseaseController = TextEditingController();
   final _allergyController = TextEditingController();
+  final _birthYearController = TextEditingController();
+  String _selectedGender = '남성';
 
   bool _isTermsChecked = false;
 
@@ -70,12 +72,17 @@ class _SignupPageState extends State<SignupPage> {
         Uri.parse('http://10.0.2.2:8000/users'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
-          'name': name,
-          'email': email,
-          'password': password,
-          'allergies': _joinValues(_allergyController, _selectedAllergies),
+          'name': _nameController.text.trim(),
+          'email': _emailController.text.trim(),
+          'password': _passwordController.text,
+          'birth_year': int.tryParse(_birthYearController.text) ??
+              1990, // 입력받은 값, 없으면 1990
+          'gender': _selectedGender, // 선택한 값
+          'allergies':
+              _joinValues(_allergyController, _selectedAllergies) ?? "",
           'chronic_diseases':
-              _joinValues(_diseaseController, _selectedDiseases),
+              _joinValues(_diseaseController, _selectedDiseases) ?? "",
+          'current_conditions': "없음", // 이것도 추후 필요하면 입력 필드 추가
         }),
       );
 
@@ -181,6 +188,26 @@ class _SignupPageState extends State<SignupPage> {
                 icon: LucideIcons.lock,
                 isObscure: true),
             const SizedBox(height: 14),
+
+            // [추가] 생년월일 입력 필드
+            _buildInputOutlineField(
+                controller: _birthYearController,
+                hintText: "출생 연도 (예: 1995)",
+                icon: LucideIcons.calendar),
+            const SizedBox(height: 14),
+
+            // [추가] 성별 선택 버튼
+            const Text("성별",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                _buildGenderChip("남성"),
+                const SizedBox(width: 12),
+                _buildGenderChip("여성"),
+              ],
+            ),
+            const SizedBox(height: 20),
 
             // 기저질환 입력 및 태그
             _buildInputOutlineField(
@@ -391,4 +418,31 @@ class _SignupPageState extends State<SignupPage> {
       ),
     );
   }
-}
+
+  Widget _buildGenderChip(String gender) {
+    final isSelected = _selectedGender == gender;
+    return GestureDetector(
+      onTap: () => setState(() => _selectedGender = gender),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? AppTheme.primaryBlue.withOpacity(0.12)
+              : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isSelected ? AppTheme.primaryBlue : const Color(0xFFE2E8F0),
+            width: 1.5,
+          ),
+        ),
+        child: Text(
+          gender,
+          style: TextStyle(
+            color: isSelected ? AppTheme.primaryBlue : Colors.grey[600],
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+    );
+  }
+} //

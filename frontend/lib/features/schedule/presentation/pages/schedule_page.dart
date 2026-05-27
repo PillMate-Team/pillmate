@@ -393,7 +393,7 @@ class _SchedulePageState extends State<SchedulePage> {
             ],
           ),
         ),
-        ...items.map((item) => _buildMedicationCard(item)).toList(),
+        ...items.map((item) => _buildMedicationCard(item)),
       ],
     );
   }

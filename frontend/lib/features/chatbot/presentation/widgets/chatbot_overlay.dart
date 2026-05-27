@@ -256,7 +256,7 @@ class _ChatBotOverlayState extends State<ChatBotOverlay> {
                               color: isUser ? Colors.white : Colors.black87,
                               fontSize: 14)),
                     if (!isUser && msg['structured_answer'] != null)
-                      Text("",
+                      const Text("",
                           style:
                               TextStyle(color: Colors.black54, fontSize: 12)),
                   ],

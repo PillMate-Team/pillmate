@@ -19,9 +19,9 @@ class MedicationDetailsPage extends StatelessWidget {
           icon: const Icon(LucideIcons.chevronLeft, color: Colors.black),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Text(
+        title: const Text(
           "Medication Details",
-          style: const TextStyle(
+          style: TextStyle(
             color: Colors.black,
             fontWeight: FontWeight.w600,
             fontSize: 18,

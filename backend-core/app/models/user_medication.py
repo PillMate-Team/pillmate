@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -16,6 +16,7 @@ class UserMedication(Base):
     dosage: Mapped[str | None] = mapped_column(String(50), nullable=True)
     frequency: Mapped[str | None] = mapped_column(String(50), nullable=True)
     started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     user = relationship("User", back_populates="medications")
     medication = relationship("Medication", back_populates="users")

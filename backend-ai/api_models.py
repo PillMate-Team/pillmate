@@ -26,6 +26,8 @@ class OCRMedicationCandidate(BaseModel):
     manufacturer: str | None = None
     efficacy: str | None = None
     warning: str | None = None
+    frequency_per_day: int = 1
+    end_date: str | None = None
 
 
 class OCRCandidateResponse(BaseModel):
@@ -47,6 +49,8 @@ class OCRSelectedMedication(BaseModel):
     warning: str | None = None
     dosage: str | None = Field(default=None, max_length=50)
     frequency: str | None = Field(default=None, max_length=50)
+    frequency_per_day: int = Field(default=1, ge=1, le=4)
+    end_date: str | None = None
 
 
 class OCRRegisterSelectionRequest(BaseModel):

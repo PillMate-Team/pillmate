@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -9,12 +9,14 @@ class UserMedicationCreate(BaseModel):
     medication_id: int
     dosage: str | None = Field(default=None, max_length=50)
     frequency: str | None = Field(default=None, max_length=50)
+    end_date: date | None = None
 
 
 class UserMedicationCreateByItemSeq(BaseModel):
     item_seq: str = Field(..., max_length=50)
     dosage: str | None = Field(default=None, max_length=50)
     frequency: str | None = Field(default=None, max_length=50)
+    end_date: date | None = None
 
 
 class UserMedicationCreateFromExternal(UserMedicationCreateByItemSeq):
@@ -27,6 +29,7 @@ class UserMedicationCreateFromExternal(UserMedicationCreateByItemSeq):
 class UserMedicationUpdate(BaseModel):
     dosage: str | None = Field(default=None, max_length=50)
     frequency: str | None = Field(default=None, max_length=50)
+    end_date: date | None = None
 
 
 class UserMedicationRead(BaseModel):
@@ -38,6 +41,7 @@ class UserMedicationRead(BaseModel):
     dosage: str | None
     frequency: str | None
     started_at: datetime
+    end_date: date | None = None
 
 
 class UserMedicationDetailRead(UserMedicationRead):

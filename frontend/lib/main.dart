@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:pillmate_flutter/core/theme/app_theme.dart';
+import 'package:pillmate_flutter/core/notifications/notification_service.dart';
 import 'package:pillmate_flutter/features/home/presentation/pages/dashboard_page.dart';
 import 'package:pillmate_flutter/features/schedule/presentation/pages/schedule_page.dart';
 import 'package:pillmate_flutter/features/auth/presentation/pages/login_page.dart';
 import 'package:pillmate_flutter/features/profile/presentation/pages/profile_page.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await NotificationService.initialize();
   runApp(const PillMateApp());
 }
 

@@ -4,6 +4,7 @@ import 'package:pillmate_flutter/core/theme/app_theme.dart';
 import 'package:pillmate_flutter/features/search/presentation/pages/search_page.dart';
 import 'package:pillmate_flutter/features/report/presentation/pages/health_report_page.dart';
 import 'package:pillmate_flutter/features/chatbot/presentation/widgets/chatbot_overlay.dart';
+import 'package:pillmate_flutter/core/notifications/notification_service.dart';
 import 'package:pillmate_flutter/features/home/presentation/pages/my_meds_page.dart';
 import 'package:pillmate_flutter/features/camera/presentation/pages/camera_screen.dart';
 import 'package:http/http.dart' as http;
@@ -29,12 +30,29 @@ class _DashboardPageState extends State<DashboardPage> {
     super.initState();
     _fetchBackendUserData();
     _fetchUserMedications();
+    _syncNotifications();
+  }
+
+  Future<void> _syncNotifications() async {
+    try {
+      await NotificationService.requestPermissions();
+      final url = Uri.parse(
+          'http://192.168.55.70:8000/users/${widget.userId}/medication-schedules?enabled=true');
+      final response = await http.get(url);
+      if (response.statusCode == 200) {
+        final List<dynamic> raw = jsonDecode(utf8.decode(response.bodyBytes));
+        await NotificationService.rescheduleAll(
+            raw.cast<Map<String, dynamic>>());
+      }
+    } catch (e) {
+      debugPrint('알림 동기화 실패: $e');
+    }
   }
 
   // 👤 백엔드 유저 데이터 가져오기
   Future<void> _fetchBackendUserData() async {
     try {
-      final url = Uri.parse('http://10.0.2.2:8000/users/${widget.userId}');
+      final url = Uri.parse('http://192.168.55.70:8000/users/${widget.userId}');
       final response = await http.get(url);
       if (response.statusCode == 200) {
         final Map<String, dynamic> userData =
@@ -52,7 +70,7 @@ class _DashboardPageState extends State<DashboardPage> {
   Future<void> _fetchUserMedications() async {
     try {
       final url =
-          Uri.parse('http://10.0.2.2:8000/users/${widget.userId}/medications');
+          Uri.parse('http://192.168.55.70:8000/users/${widget.userId}/medications');
       final response = await http.get(url);
       if (response.statusCode == 200) {
         final List<dynamic> fetchedList =
@@ -91,13 +109,6 @@ class _DashboardPageState extends State<DashboardPage> {
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundSlate,
-      floatingActionButton: _isLoading
-          ? const SizedBox() // 로딩 중에는 챗봇을 숨깁니다.
-          : ChatBotOverlay(
-              userId: widget.userId,
-              myMeds: registeredMeds, // 위에서 정의한 List<Map<String, dynamic>> 변수
-              userName: displayName, // 위에서 정의한 String 변수
-            ),
       appBar: AppBar(
         automaticallyImplyLeading: false,
         title: const Text("PillMate DUR",
@@ -119,25 +130,37 @@ class _DashboardPageState extends State<DashboardPage> {
         backgroundColor: AppTheme.backgroundSlate,
         elevation: 0,
       ),
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20.0),
-          child: Column(
-            children: [
-              const SizedBox(height: 10),
-              // 1. [변경] 달성률 배너
-              _buildAdherenceBanner(),
-              const SizedBox(height: 24),
-              // 2. [변경] 메뉴 그리드
-              _buildMenuGrid(),
-              const SizedBox(height: 32),
-              // 3. 체크리스트
-              if (registeredMeds.isNotEmpty) _buildChecklistSection(),
-              const SizedBox(height: 30),
-            ],
+      body: Stack(
+        children: [
+          SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20.0),
+              child: Column(
+                children: [
+                  const SizedBox(height: 10),
+                  // 1. [변경] 달성률 배너
+                  _buildAdherenceBanner(),
+                  const SizedBox(height: 24),
+                  // 2. [변경] 메뉴 그리드
+                  _buildMenuGrid(),
+                  const SizedBox(height: 32),
+                  // 3. 체크리스트
+                  if (registeredMeds.isNotEmpty) _buildChecklistSection(),
+                  const SizedBox(height: 30),
+                ],
+              ),
+            ),
           ),
-        ),
+          if (!_isLoading)
+            Positioned.fill(
+              child: ChatBotOverlay(
+                userId: widget.userId,
+                myMeds: registeredMeds,
+                userName: displayName,
+              ),
+            ),
+        ],
       ),
     );
   }

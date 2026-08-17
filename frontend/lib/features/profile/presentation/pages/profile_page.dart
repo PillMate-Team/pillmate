@@ -26,7 +26,7 @@ class _MyProfilePageState extends State<MyProfilePage> {
   }
 
   Future<void> _fetchUserInfo() async {
-    final url = Uri.parse('http://10.0.2.2:8000/users/${widget.userId}');
+    final url = Uri.parse('http://192.168.55.70:8000/users/${widget.userId}');
     try {
       final response = await http.get(url);
       if (response.statusCode == 200) {
@@ -78,7 +78,7 @@ class _MyProfilePageState extends State<MyProfilePage> {
 
     if (confirm == true) {
       try {
-        final url = Uri.parse('http://10.0.2.2:8000/users/$userId');
+        final url = Uri.parse('http://192.168.55.70:8000/users/$userId');
         final response = await http.delete(url);
 
         if (response.statusCode == 204) {

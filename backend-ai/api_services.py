@@ -77,7 +77,17 @@ def search_drugs(query: str, limit: int = 10) -> list[DrugSearchResult]:
             detail=f"약 검색에 실패했습니다: {exc}",
         ) from exc
 
-    return [DrugSearchResult(**result) for result in results]
+    return [
+        DrugSearchResult(
+            item_seq=str(result.get("ITEM_SEQ") or ""),
+            drug_name=result.get("ITEM_NAME") or "",
+            manufacturer=result.get("ENTP_NAME"),
+            efficacy=result.get("efcy_qesitm"),
+            warning=result.get("atpn_qesitm"),
+        )
+        for result in results
+        if result.get("ITEM_SEQ")
+    ]
  
  
 def _build_medication_summary(drug_name: str) -> tuple[dict, str]:

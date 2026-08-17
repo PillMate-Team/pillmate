@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
@@ -36,9 +38,11 @@ def _create_user_medication(
     medication_id: int,
     dosage: str | None,
     frequency: str | None,
+    end_date: date | None = None,
 ) -> UserMedication:
     existing_mapping = (
         db.query(UserMedication)
+        .options(joinedload(UserMedication.medication))
         .filter(
             UserMedication.user_id == user_id,
             UserMedication.medication_id == medication_id,
@@ -46,13 +50,14 @@ def _create_user_medication(
         .first()
     )
     if existing_mapping:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User medication already exists.")
+        return existing_mapping
 
     user_medication = UserMedication(
         user_id=user_id,
         medication_id=medication_id,
         dosage=dosage,
         frequency=frequency,
+        end_date=end_date,
     )
     db.add(user_medication)
     db.commit()
@@ -68,7 +73,7 @@ def assign_medication_to_user(db: Session, user_id: int, payload: UserMedication
     if not medication:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Medication not found.")
 
-    return _create_user_medication(db, user_id, payload.medication_id, payload.dosage, payload.frequency)
+    return _create_user_medication(db, user_id, payload.medication_id, payload.dosage, payload.frequency, payload.end_date)
 
 
 def assign_medication_to_user_by_item_seq(
@@ -82,7 +87,7 @@ def assign_medication_to_user_by_item_seq(
     if not medication:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Medication not found.")
 
-    return _create_user_medication(db, user_id, medication.id, payload.dosage, payload.frequency)
+    return _create_user_medication(db, user_id, medication.id, payload.dosage, payload.frequency, payload.end_date)
 
 
 def assign_external_medication_to_user(
@@ -105,7 +110,7 @@ def assign_external_medication_to_user(
         db.commit()
         db.refresh(medication)
 
-    return _create_user_medication(db, user_id, medication.id, payload.dosage, payload.frequency)
+    return _create_user_medication(db, user_id, medication.id, payload.dosage, payload.frequency, payload.end_date)
 
 
 def update_user_medication(

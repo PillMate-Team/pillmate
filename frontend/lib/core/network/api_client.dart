@@ -6,7 +6,7 @@ class ApiClient {
   ApiClient({bool isAI = false}) {
     _dio = Dio(
       BaseOptions(
-        baseUrl: isAI ? 'http://10.0.2.2:8001' : 'http://10.0.2.2:8000',
+        baseUrl: isAI ? 'http://192.168.55.70:8001' : 'http://192.168.55.70:8000',
         connectTimeout: const Duration(seconds: 10),
         receiveTimeout: const Duration(seconds: 10),
         headers: {

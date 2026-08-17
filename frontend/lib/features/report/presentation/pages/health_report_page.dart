@@ -23,7 +23,7 @@ class HealthReportPage extends StatefulWidget {
 }
 
 class _HealthReportPageState extends State<HealthReportPage> {
-  static const String _baseUrl = 'http://10.0.2.2:8000';
+  static const String _baseUrl = 'http://192.168.55.70:8000';
 
   bool _isLoading = true;
   bool _isOpeningPdf = false;

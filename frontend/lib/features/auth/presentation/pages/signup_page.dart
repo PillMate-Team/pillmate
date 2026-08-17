@@ -69,7 +69,7 @@ class _SignupPageState extends State<SignupPage> {
 
     try {
       final response = await http.post(
-        Uri.parse('http://10.0.2.2:8000/users'),
+        Uri.parse('http://192.168.55.70:8000/users'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'name': _nameController.text.trim(),

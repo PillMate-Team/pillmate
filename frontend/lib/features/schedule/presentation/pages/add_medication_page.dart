@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
+import 'package:pillmate_flutter/core/notifications/notification_service.dart';
 import 'package:pillmate_flutter/core/theme/app_theme.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -18,10 +19,18 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
   final TextEditingController _dosageController = TextEditingController();
   String _selectedUnit = '정';
   String _selectedFrequency = '매일';
-  TimeOfDay _selectedTime = const TimeOfDay(hour: 8, minute: 0);
+  final List<TimeOfDay> _selectedTimes = [const TimeOfDay(hour: 8, minute: 0)];
 
-  // 검색 결과를 저장할 변수
+  // 복용 기간
+  String _durationMode = 'none'; // none | date | days
+  DateTime? _endDate;
+  int? _durationDays;
+
+  // 검색 결과
   Map<String, dynamic>? _selectedDrug;
+
+  String _formatDate(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   String _timeOfDayFor(TimeOfDay time) {
     final hour = time.hour;
@@ -31,14 +40,13 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
     return 'night';
   }
 
-  // 약 검색 함수 (기존 UI를 건드리지 않고 로직만 추가)
   Future<void> _searchDrug() async {
     final name = _nameController.text;
     if (name.isEmpty) return;
 
     try {
       final response = await http.get(Uri.parse(
-          'http://10.0.2.2:8000/medications/search/drug?item_name=$name'));
+          'http://192.168.55.70:8000/medications/search/drug?item_name=$name'));
       if (response.statusCode == 200) {
         final List<dynamic> results = json.decode(response.body);
         if (results.isNotEmpty) {
@@ -62,23 +70,21 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
                 normalizedDrug['drug_name'] ?? _nameController.text;
           });
         } else {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(const SnackBar(content: Text('검색 결과가 없습니다.')));
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(const SnackBar(content: Text('검색 결과가 없습니다.')));
+          }
         }
-      } else if (response.statusCode == 422) {
-        debugPrint("422 상세 에러: ${response.body}");
-        // 이 로그를 보면 "name field required"인지, "invalid type"인지 명확히 나옵니다.
-      } else {
-        debugPrint("기타 에러: ${response.statusCode} - ${response.body}");
       }
     } catch (e) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('검색 실패: $e')));
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('검색 실패: $e')));
+      }
     }
   }
 
   Future<void> _registerMedication() async {
-    // 1. 선택된 약 데이터가 있는지 확인 (하드코딩 방지)
     if (_selectedDrug == null) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('약을 먼저 검색하고 선택해주세요.')));
@@ -86,22 +92,24 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
     }
 
     try {
-      // 2. 실제 검색된 약 데이터를 사용
+      final body = {
+        "item_seq": _selectedDrug!['item_seq']?.toString() ?? '',
+        "dosage":
+            _dosageController.text.isEmpty ? '1정' : _dosageController.text,
+        "frequency": _selectedFrequency,
+        "drug_name": _selectedDrug!['drug_name']?.toString() ?? '',
+        "manufacturer":
+            _selectedDrug!['manufacturer']?.toString() ?? '제조사 정보 없음',
+        "efficacy": _selectedDrug!['efficacy']?.toString() ?? '효능 정보 없음',
+        "warning": _selectedDrug!['warning']?.toString() ?? '주의사항 정보 없음',
+        if (_endDate != null) "end_date": _formatDate(_endDate!),
+      };
+
       final medResponse = await http.post(
         Uri.parse(
-            'http://10.0.2.2:8000/users/${widget.userId}/medications/from-external'),
+            'http://192.168.55.70:8000/users/${widget.userId}/medications/from-external'),
         headers: {"Content-Type": "application/json"},
-        body: json.encode({
-          "item_seq": _selectedDrug!['item_seq']?.toString() ?? '',
-          "dosage":
-              _dosageController.text.isEmpty ? '1정' : _dosageController.text,
-          "frequency": _selectedFrequency,
-          "drug_name": _selectedDrug!['drug_name']?.toString() ?? '',
-          "manufacturer":
-              _selectedDrug!['manufacturer']?.toString() ?? '제조사 정보 없음',
-          "efficacy": _selectedDrug!['efficacy']?.toString() ?? '효능 정보 없음',
-          "warning": _selectedDrug!['warning']?.toString() ?? '주의사항 정보 없음',
-        }),
+        body: json.encode(body),
       );
 
       if (medResponse.statusCode != 200 && medResponse.statusCode != 201) {
@@ -115,29 +123,41 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
         throw Exception('약 등록 응답에 user_medication_id가 없습니다: $medData');
       }
 
-      final String formattedTime =
-          "${_selectedTime.hour.toString().padLeft(2, '0')}:${_selectedTime.minute.toString().padLeft(2, '0')}:00";
-      final String timeOfDay = _timeOfDayFor(_selectedTime);
+      for (final time in _selectedTimes) {
+        final String formattedTime =
+            "${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}:00";
 
-      final scheduleResponse = await http.post(
-        Uri.parse(
-            'http://10.0.2.2:8000/users/${widget.userId}/medication-schedules'),
-        headers: {"Content-Type": "application/json"},
-        body: json.encode({
-          "user_medication_id": medId,
-          "time_of_day": timeOfDay,
-          "scheduled_time": formattedTime,
-          "meal_timing": "식후",
-          "enabled": true
-        }),
-      );
+        final scheduleResponse = await http.post(
+          Uri.parse(
+              'http://192.168.55.70:8000/users/${widget.userId}/medication-schedules'),
+          headers: {"Content-Type": "application/json"},
+          body: json.encode({
+            "user_medication_id": medId,
+            "time_of_day": _timeOfDayFor(time),
+            "scheduled_time": formattedTime,
+            "meal_timing": "식후",
+            "enabled": true
+          }),
+        );
 
-      if (scheduleResponse.statusCode == 200 ||
-          scheduleResponse.statusCode == 201) {
-        if (mounted) Navigator.pop(context, true);
-      } else {
-        throw Exception('스케줄 등록 실패: ${scheduleResponse.body}');
+        if (scheduleResponse.statusCode != 200 &&
+            scheduleResponse.statusCode != 201) {
+          throw Exception('스케줄 등록 실패: ${scheduleResponse.body}');
+        }
+
+        final scheduleData =
+            json.decode(scheduleResponse.body) as Map<String, dynamic>;
+        final scheduleId = scheduleData['id'] as int?;
+        if (scheduleId != null) {
+          NotificationService.scheduleMedicationReminder(
+            scheduleId: scheduleId,
+            drugName: _selectedDrug!['drug_name']?.toString() ?? '약',
+            scheduledTime: formattedTime,
+            mealTiming: '식후',
+          ).catchError((_) {});
+        }
       }
+      if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -161,7 +181,7 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
         backgroundColor: Colors.white,
         elevation: 0,
       ),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(20.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -171,13 +191,20 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
             _buildFrequencySection(),
             const SizedBox(height: 24),
             _buildTimeSection(),
-            const Spacer(),
-            _buildSubmitButton(),
+            const SizedBox(height: 24),
+            _buildDurationSection(),
+            const SizedBox(height: 24),
           ],
         ),
       ),
+      bottomNavigationBar: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        child: _buildSubmitButton(),
+      ),
     );
   }
+
+  // ── 기본 정보 ─────────────────────────────────────────────────────
 
   Widget _buildBasicInfoSection() {
     return Column(
@@ -186,7 +213,6 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
         const Text("기본 정보",
             style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
         const SizedBox(height: 10),
-        // 이름 입력창 끝에 검색 버튼을 추가했습니다.
         Row(
           children: [
             Expanded(
@@ -205,7 +231,7 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
             const SizedBox(width: 8),
             IconButton(
               icon: const Icon(Icons.search, color: AppTheme.primaryBlue),
-              onPressed: _searchDrug, // 검색 함수 연결
+              onPressed: _searchDrug,
             ),
           ],
         ),
@@ -247,6 +273,8 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
     );
   }
 
+  // ── 복용 빈도 ─────────────────────────────────────────────────────
+
   Widget _buildFrequencySection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -281,40 +309,370 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
     );
   }
 
+  // ── 알림 시간 ─────────────────────────────────────────────────────
+
   Widget _buildTimeSection() {
+    final presets = [
+      ('아침 식전', const TimeOfDay(hour: 7, minute: 30)),
+      ('아침 식후', const TimeOfDay(hour: 8, minute: 0)),
+      ('점심 식후', const TimeOfDay(hour: 13, minute: 0)),
+      ('저녁 식후', const TimeOfDay(hour: 18, minute: 0)),
+      ('취침 전', const TimeOfDay(hour: 22, minute: 0)),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text("알림 시간",
             style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
         const SizedBox(height: 10),
-        InkWell(
-          onTap: () async {
-            final picked = await showTimePicker(
-                context: context, initialTime: _selectedTime);
-            if (picked != null) setState(() => _selectedTime = picked);
-          },
-          child: Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-                color: Colors.grey[100],
-                borderRadius: BorderRadius.circular(12)),
-            child: Row(
-              children: [
-                const Icon(LucideIcons.clock, color: AppTheme.primaryBlue),
-                const SizedBox(width: 10),
-                Text(_selectedTime.format(context),
-                    style: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.bold)),
-                const Spacer(),
-                const Icon(Icons.chevron_right, color: Colors.grey),
-              ],
-            ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: presets.map((p) {
+              final label = p.$1;
+              final pt = p.$2;
+              final isSelected = _selectedTimes
+                  .any((t) => t.hour == pt.hour && t.minute == pt.minute);
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: GestureDetector(
+                  onTap: () {
+                    if (isSelected) {
+                      setState(() => _selectedTimes.removeWhere(
+                          (t) => t.hour == pt.hour && t.minute == pt.minute));
+                    } else if (_selectedTimes.length < 4) {
+                      setState(() {
+                        _selectedTimes.add(pt);
+                        _selectedTimes.sort((a, b) =>
+                            (a.hour * 60 + a.minute)
+                                .compareTo(b.hour * 60 + b.minute));
+                      });
+                    }
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: isSelected ? AppTheme.primaryBlue : Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isSelected
+                            ? AppTheme.primaryBlue
+                            : Colors.grey.shade200,
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(label,
+                            style: TextStyle(
+                                fontSize: 10,
+                                color: isSelected
+                                    ? Colors.white70
+                                    : Colors.grey)),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${pt.hour.toString().padLeft(2, '0')}:${pt.minute.toString().padLeft(2, '0')}',
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: isSelected
+                                  ? Colors.white
+                                  : Colors.black87),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
           ),
         ),
+        const SizedBox(height: 12),
+        ..._selectedTimes.asMap().entries.map((entry) {
+          final i = entry.key;
+          final time = entry.value;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: AppTheme.secondaryBlue,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                    color: AppTheme.primaryBlue.withValues(alpha: 0.2)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(LucideIcons.clock,
+                      color: AppTheme.primaryBlue, size: 18),
+                  const SizedBox(width: 10),
+                  Text(time.format(context),
+                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryBlue)),
+                  const Spacer(),
+                  GestureDetector(
+                    onTap: () async {
+                      final picked = await showTimePicker(
+                          context: context, initialTime: time);
+                      if (picked != null) {
+                        setState(() => _selectedTimes[i] = picked);
+                      }
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8)),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.edit_outlined,
+                              color: AppTheme.primaryBlue, size: 14),
+                          SizedBox(width: 4),
+                          Text('수정',
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.primaryBlue,
+                                  fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_selectedTimes.length > 1) ...[
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: () =>
+                          setState(() => _selectedTimes.removeAt(i)),
+                      child: const Icon(Icons.remove_circle_outline,
+                          color: Colors.redAccent, size: 20),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        }),
+        if (_selectedTimes.length < 4)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                final defaultHour =
+                    (_selectedTimes.last.hour + 4).clamp(0, 23);
+                final picked = await showTimePicker(
+                  context: context,
+                  initialTime: TimeOfDay(hour: defaultHour, minute: 0),
+                );
+                if (picked != null) setState(() => _selectedTimes.add(picked));
+              },
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('직접 입력'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppTheme.primaryBlue,
+                side: const BorderSide(color: AppTheme.primaryBlue),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
       ],
     );
   }
+
+  // ── 복용 기간 ─────────────────────────────────────────────────────
+
+  Widget _buildDurationSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text("복용 기간",
+            style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
+        const SizedBox(height: 10),
+
+        // 모드 선택 칩
+        Row(
+          children: [
+            _durationModeChip('none', '무기한'),
+            const SizedBox(width: 8),
+            _durationModeChip('date', '기한 직접 설정'),
+            const SizedBox(width: 8),
+            _durationModeChip('days', '복용 일수'),
+          ],
+        ),
+
+        // 기한 직접 설정
+        if (_durationMode == 'date') ...[
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: () async {
+              final now = DateTime.now();
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: _endDate ?? now.add(const Duration(days: 7)),
+                firstDate: now,
+                lastDate: now.add(const Duration(days: 365)),
+                builder: (context, child) => Theme(
+                  data: Theme.of(context).copyWith(
+                    colorScheme: const ColorScheme.light(
+                        primary: AppTheme.primaryBlue),
+                  ),
+                  child: child!,
+                ),
+              );
+              if (picked != null) setState(() => _endDate = picked);
+            },
+            child: Container(
+              width: double.infinity,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                color: AppTheme.secondaryBlue,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                    color: AppTheme.primaryBlue.withValues(alpha: 0.3)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.calendar_today_outlined,
+                      color: AppTheme.primaryBlue, size: 18),
+                  const SizedBox(width: 12),
+                  Text(
+                    _endDate != null
+                        ? '종료일: ${_formatDate(_endDate!)}'
+                        : '종료일을 선택해주세요',
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: _endDate != null
+                          ? AppTheme.primaryBlue
+                          : Colors.grey,
+                      fontWeight: _endDate != null
+                          ? FontWeight.bold
+                          : FontWeight.normal,
+                    ),
+                  ),
+                  const Spacer(),
+                  const Icon(Icons.chevron_right,
+                      color: AppTheme.primaryBlue),
+                ],
+              ),
+            ),
+          ),
+        ],
+
+        // 복용 일수
+        if (_durationMode == 'days') ...[
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [7, 14, 30, 60, 90].map((days) {
+                final isSelected = _durationDays == days;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: GestureDetector(
+                    onTap: () => setState(() {
+                      _durationDays = days;
+                      _endDate = DateTime.now()
+                          .add(Duration(days: days - 1));
+                    }),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? AppTheme.primaryBlue
+                            : Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: isSelected
+                                ? AppTheme.primaryBlue
+                                : Colors.grey.shade200),
+                      ),
+                      child: Text(
+                        '$days일',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: isSelected
+                                ? Colors.white
+                                : Colors.black87),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          if (_endDate != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: AppTheme.secondaryBlue,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.info_outline,
+                      color: AppTheme.primaryBlue, size: 16),
+                  const SizedBox(width: 10),
+                  Text(
+                    '오늘부터 $_durationDays일 → 종료일: ${_formatDate(_endDate!)}',
+                    style: const TextStyle(
+                        fontSize: 13,
+                        color: AppTheme.primaryBlue,
+                        fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _durationModeChip(String mode, String label) {
+    final isSelected = _durationMode == mode;
+    return GestureDetector(
+      onTap: () => setState(() {
+        _durationMode = mode;
+        if (mode == 'none') {
+          _endDate = null;
+          _durationDays = null;
+        }
+      }),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          color: isSelected ? AppTheme.primaryBlue : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+              color:
+                  isSelected ? AppTheme.primaryBlue : Colors.grey.shade200),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              color: isSelected ? Colors.white : Colors.black87),
+        ),
+      ),
+    );
+  }
+
+  // ── 등록 버튼 ─────────────────────────────────────────────────────
 
   Widget _buildSubmitButton() {
     return SizedBox(
@@ -325,7 +683,7 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
             backgroundColor: AppTheme.primaryBlue,
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12))),
-        onPressed: _registerMedication, // 함수 연결
+        onPressed: _registerMedication,
         child: const Text("등록 완료",
             style: TextStyle(
                 color: Colors.white,

@@ -220,7 +220,7 @@ class _SchedulePageState extends State<SchedulePage> {
             onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                    builder: (context) => const CalendarPage())), // 페이지 이동
+                    builder: (context) => CalendarPage(userId: widget.userId))), // 페이지 이동
             icon: const Icon(LucideIcons.calendar,
                 size: 18, color: AppTheme.primaryBlue),
             label: const Text("CALENDAR VIEW",
@@ -458,6 +458,11 @@ class _SchedulePageState extends State<SchedulePage> {
                   const SizedBox(height: 4),
                   Row(
                     children: [
+                      if (hasSchedule) ...[
+                        Icon(LucideIcons.bell,
+                            size: 12, color: AppTheme.primaryBlue),
+                        const SizedBox(width: 4),
+                      ],
                       Text(
                         item['intake_time'],
                         style: TextStyle(color: Colors.grey[500], fontSize: 13),

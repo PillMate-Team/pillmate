@@ -141,7 +141,7 @@ class _CameraScreenState extends State<CameraScreen> {
     try {
       final request = http.MultipartRequest(
         'POST',
-        Uri.parse('http://10.0.2.2:8001/ocr/candidates/image'),
+        Uri.parse('http://192.168.55.70:8001/ocr/candidates/image'),
       )
         ..fields['limit_per_drug'] = '5'
         ..files.add(await http.MultipartFile.fromPath('file', imagePath));
@@ -195,6 +195,9 @@ class _CameraScreenState extends State<CameraScreen> {
 
     setState(() => _isRegistering = true);
     final medications = selected.map((candidate) {
+      final frequencyPerDay = int.tryParse(
+              candidate['frequency_per_day']?.toString() ?? '') ??
+          1;
       return {
         'item_seq': candidate['item_seq']?.toString() ?? '',
         'drug_name': candidate['drug_name']?.toString() ?? '이름 없음',
@@ -202,13 +205,15 @@ class _CameraScreenState extends State<CameraScreen> {
         'efficacy': candidate['efficacy']?.toString(),
         'warning': candidate['warning']?.toString(),
         'dosage': '1정',
-        'frequency': '매일',
+        'frequency': '하루 $frequencyPerDay회',
+        'frequency_per_day': frequencyPerDay,
+        'end_date': candidate['end_date']?.toString(),
       };
     }).toList();
 
     try {
       final interactionResponse = await http.post(
-        Uri.parse('http://10.0.2.2:8001/ocr/interaction-check'),
+        Uri.parse('http://192.168.55.70:8001/ocr/interaction-check'),
         headers: {'Content-Type': 'application/json'},
         body:
             jsonEncode({'user_id': widget.userId, 'medications': medications}),
@@ -235,7 +240,7 @@ class _CameraScreenState extends State<CameraScreen> {
       }
 
       final registerResponse = await http.post(
-        Uri.parse('http://10.0.2.2:8001/ocr/register-selection'),
+        Uri.parse('http://192.168.55.70:8001/ocr/register-selection'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'user_id': widget.userId,

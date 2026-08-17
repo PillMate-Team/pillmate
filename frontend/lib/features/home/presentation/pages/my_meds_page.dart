@@ -25,7 +25,7 @@ class _MyMedsPageState extends State<MyMedsPage> {
   Future<void> _fetchMyMedsAndAnalyze() async {
     try {
       final medsUrl =
-          Uri.parse('http://10.0.2.2:8000/users/${widget.userId}/medications');
+          Uri.parse('http://192.168.55.70:8000/users/${widget.userId}/medications');
       final medsResponse = await http.get(medsUrl);
 
       if (medsResponse.statusCode == 200) {
@@ -36,7 +36,7 @@ class _MyMedsPageState extends State<MyMedsPage> {
 
         setState(() => myMeds = meds);
 
-        final interactUrl = Uri.parse('http://10.0.2.2:8001/interactions');
+        final interactUrl = Uri.parse('http://192.168.55.70:8001/interactions');
         final interactResponse = await http.post(
           interactUrl,
           headers: {'Content-Type': 'application/json'},

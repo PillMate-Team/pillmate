@@ -33,7 +33,7 @@ class _LoginPageState extends State<LoginPage> {
     try {
       // 1. 서버에 로그인 요청 (실제 백엔드 API 주소 확인 필요)
       final response = await http.post(
-        Uri.parse('http://10.0.2.2:8000/auth/login'), // 백엔드 로그인 엔드포인트
+        Uri.parse('http://192.168.55.70:8000/auth/login'), // 백엔드 로그인 엔드포인트
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'email': email,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import tempfile
 from pathlib import Path
 
@@ -19,6 +20,46 @@ from interaction_runner import run_interaction_pipeline
 from services.ai_service import extract_drug_names
 from services.drug_info_service import search_medications_from_api
 from services.ocr_service import extract_text_from_image
+
+
+_DOSAGE_SUFFIX_RE = re.compile(r"\s*\d+(\.\d+)?\s*(mg|g|mcg|ml|iu|밀리그램|마이크로그램|그램|밀리리터)\b.*$", re.IGNORECASE)
+
+_DAILY_FREQUENCY_RE = re.compile(r"1일\s*(\d+)\s*회")
+_END_DATE_RE = re.compile(r"복용완료일\s*[:：]?\s*(\d{4}-\d{2}-\d{2})")
+
+_DEFAULT_TIMES_BY_FREQUENCY: dict[int, list[str]] = {
+    1: ["09:00:00"],
+    2: ["08:00:00", "20:00:00"],
+    3: ["08:00:00", "13:00:00", "19:00:00"],
+    4: ["07:00:00", "12:00:00", "17:00:00", "22:00:00"],
+}
+
+
+def _strip_dosage(name: str) -> str:
+    return _DOSAGE_SUFFIX_RE.sub("", name).strip()
+
+
+def _extract_daily_frequency(extracted_text: str) -> int:
+    match = _DAILY_FREQUENCY_RE.search(extracted_text)
+    if not match:
+        return 1
+    frequency = int(match.group(1))
+    return frequency if 1 <= frequency <= 4 else 1
+
+
+def _extract_end_date(extracted_text: str) -> str | None:
+    match = _END_DATE_RE.search(extracted_text)
+    return match.group(1) if match else None
+
+
+def _time_of_day_for(hour: int) -> str:
+    if 5 <= hour < 11:
+        return "morning"
+    if 11 <= hour < 16:
+        return "afternoon"
+    if 16 <= hour < 21:
+        return "evening"
+    return "night"
 
 
 def _dedupe(values: list[str]) -> list[str]:
@@ -53,12 +94,19 @@ def build_ocr_candidates_from_text(extracted_text: str, limit_per_drug: int = 5)
     if not detected_drug_names:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="No drug names were detected.")
 
+    frequency_per_day = _extract_daily_frequency(extracted_text)
+    end_date = _extract_end_date(extracted_text)
+
     candidates: list[OCRMedicationCandidate] = []
     seen_item_seq: set[str] = set()
 
     for drug_name in detected_drug_names:
         try:
             results = search_medications_from_api(drug_name, DRUG_API_KEY, limit=limit_per_drug)
+            if not results:
+                simplified_name = _strip_dosage(drug_name)
+                if simplified_name and simplified_name != drug_name:
+                    results = search_medications_from_api(simplified_name, DRUG_API_KEY, limit=limit_per_drug)
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
@@ -66,7 +114,7 @@ def build_ocr_candidates_from_text(extracted_text: str, limit_per_drug: int = 5)
             ) from exc
 
         for result in results:
-            item_seq = str(result.get("item_seq") or "").strip()
+            item_seq = str(result.get("ITEM_SEQ") or "").strip()
             if not item_seq or item_seq in seen_item_seq:
                 continue
             seen_item_seq.add(item_seq)
@@ -74,10 +122,12 @@ def build_ocr_candidates_from_text(extracted_text: str, limit_per_drug: int = 5)
                 OCRMedicationCandidate(
                     source_drug_name=drug_name,
                     item_seq=item_seq,
-                    drug_name=result["drug_name"],
-                    manufacturer=result.get("manufacturer"),
-                    efficacy=result.get("efficacy"),
-                    warning=result.get("warning"),
+                    drug_name=result.get("ITEM_NAME") or drug_name,
+                    manufacturer=result.get("ENTP_NAME"),
+                    efficacy=result.get("efcy_qesitm"),
+                    warning=result.get("atpn_qesitm"),
+                    frequency_per_day=frequency_per_day,
+                    end_date=end_date,
                 )
             )
 
@@ -218,9 +268,34 @@ def register_selected_medications(payload: OCRRegisterSelectionRequest) -> OCRRe
         response = _request_core(
             "POST",
             f"/users/{payload.user_id}/medications/from-external",
-            json=medication.model_dump(exclude={"interaction_confirmed"}),
+            json={
+                "item_seq": medication.item_seq,
+                "drug_name": medication.drug_name,
+                "manufacturer": medication.manufacturer,
+                "efficacy": medication.efficacy,
+                "warning": medication.warning,
+                "dosage": medication.dosage,
+                "frequency": medication.frequency or f"하루 {medication.frequency_per_day}회",
+                "end_date": medication.end_date,
+            },
         )
-        saved_medications.append(response.json())
+        saved_medication = response.json()
+        saved_medications.append(saved_medication)
+
+        scheduled_times = _DEFAULT_TIMES_BY_FREQUENCY.get(medication.frequency_per_day, ["09:00:00"])
+        for scheduled_time in scheduled_times:
+            hour = int(scheduled_time.split(":")[0])
+            _request_core(
+                "POST",
+                f"/users/{payload.user_id}/medication-schedules",
+                json={
+                    "user_medication_id": saved_medication["id"],
+                    "time_of_day": _time_of_day_for(hour),
+                    "scheduled_time": scheduled_time,
+                    "meal_timing": "식후",
+                    "enabled": True,
+                },
+            )
 
     return OCRRegisterSelectionResponse(
         user_id=payload.user_id,

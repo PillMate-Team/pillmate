@@ -1,5 +1,7 @@
 import pymysql
 
+from config import DB_HOST, DB_NAME, DB_PASSWORD, DB_PORT, DB_USER
+
 
 def parse_summary_text(summary_text: str) -> tuple[str, str]:
     parts = summary_text.split("⚠️ 주의할 점은요?:")
@@ -73,3 +75,29 @@ def save_pill_to_db(
     finally:
         if db and db.open:
             db.close()
+
+
+def get_user_pills(user_id: str) -> list[str]:
+    conn = pymysql.connect(
+        host=DB_HOST,
+        user=DB_USER,
+        password=DB_PASSWORD,
+        database=DB_NAME,
+        charset="utf8mb4",
+        port=DB_PORT,
+    )
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT DISTINCT m.drug_name
+                FROM pill_boxes pb
+                JOIN medications m ON pb.item_seq = m.item_seq
+                WHERE pb.user_id = %s
+                ORDER BY pb.id ASC
+                """,
+                (user_id,),
+            )
+            return [row[0] for row in cursor.fetchall()]
+    finally:
+        conn.close()

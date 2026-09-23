@@ -1,36 +1,41 @@
 # Backend Core
 
-`backend-core` is the FastAPI service responsible for PillMate's core database-backed REST API.
+`backend-core` is the FastAPI service responsible for PillMate's database-backed REST API.
 
-## Table Design
+## Structure
 
-- `users`: user profile and login-related data
-- `medications`: medication master data
-- `user_medications`: medications assigned to each user
+- `app/main.py`: creates the FastAPI app, configures CORS, creates database tables, and registers routers.
+- `app/config.py`: environment-backed application and database settings.
+- `app/database.py`, `app/db_setup.py`: SQLAlchemy engine, sessions, and metadata setup.
+- `app/models/`, `app/schemas/`, `app/routers/`, `app/services/`: persistence models, request/response schemas, HTTP endpoints, and business logic.
+- `app/utils/pdf_generator.py`: health report PDF generation.
 
-## Endpoints
+## API
 
 - `GET /health`
-- `POST /users`
-- `GET /users`
-- `GET /users/{user_id}`
-- `PATCH /users/{user_id}`
-- `DELETE /users/{user_id}`
-- `POST /medications`
-- `GET /medications`
-- `GET /medications/item-seq/{item_seq}`
-- `GET /medications/{medication_id}`
-- `PATCH /medications/{medication_id}`
-- `DELETE /medications/{medication_id}`
-- `POST /users/{user_id}/medications`
-- `POST /users/{user_id}/medications/by-item-seq`
-- `GET /users/{user_id}/medications`
-- `GET /users/{user_id}/medications/{user_medication_id}`
-- `PATCH /users/{user_id}/medications/{user_medication_id}`
-- `DELETE /users/{user_id}/medications/{user_medication_id}`
+- `POST /auth/login`
+- `POST /users`, `GET /users`, `GET /users/{user_id}`, `PATCH /users/{user_id}`, `DELETE /users/{user_id}`
+- `POST /medications`, `GET /medications`, `GET /medications/item-seq/{item_seq}`, `GET /medications/{medication_id}`, `PATCH /medications/{medication_id}`, `DELETE /medications/{medication_id}`
+- `GET /medications` accepts an optional `q` query parameter to search drug names and manufacturers.
+- `POST /users/{user_id}/medications`, `POST /users/{user_id}/medications/by-item-seq`, `POST /users/{user_id}/medications/from-external`
+- `GET /users/{user_id}/medications`, `GET /users/{user_id}/medications/{user_medication_id}`, `PATCH /users/{user_id}/medications/{user_medication_id}`, `DELETE /users/{user_id}/medications/{user_medication_id}`
+- `GET /api/reports/pdf/{user_id}`
 
-`GET /medications` supports an optional `q` query parameter for medication name or manufacturer search.
-User medication responses include nested medication details so clients can render a user's medication list without an additional lookup.
+Medication adherence and schedule endpoints are not implemented yet. The report currently includes medication data and placeholder adherence values.
+
+## Branches
+
+The feature branches are based on `develop` and group the existing backend-core code by responsibility:
+
+| Branch | Scope |
+| --- | --- |
+| `feature/backend-core-base` | FastAPI setup, configuration, database, model registration, and shared structure |
+| `feature/backend-core-user` | User CRUD and login |
+| `feature/backend-core-medication` | Medication catalog CRUD and search |
+| `feature/backend-core-user-medication` | Assigning and managing medications for a user |
+| `feature/backend-core-report` | Health report data and PDF generation |
+
+These branches were created from the same existing snapshot. They are starting points for future feature-specific commits; creating Git branches does not move existing commits or split already implemented code. Merge each completed feature branch back into `develop`.
 
 ## Run
 

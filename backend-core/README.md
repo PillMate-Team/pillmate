@@ -34,6 +34,15 @@ User medication responses include nested medication details so clients can rende
 
 ## Run
 
+For a fresh RDS instance, create a MySQL database named `pillmate` first.
+Set `DATABASE_URL` in the local `.env` to the new endpoint, database, and DB
+credentials (for example, `mysql+pymysql://USER:PASSWORD@HOST:3306/pillmate`).
+The RDS instance identifier does not create the MySQL database. Then run
+`python -m app.db_setup` from `backend-core` to create the application tables,
+including the temporary `pill_boxes` table used by `backend-ai`. Keep `.env`
+out of Git. `backend-ai` needs the same host, database, user, and password in
+its own `.env` (`DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_PORT`).
+
 ```bash
 pip install -r requirements.txt
 uvicorn app.main:app --reload

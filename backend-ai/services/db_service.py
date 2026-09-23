@@ -59,19 +59,21 @@ def save_pill_to_db(
                     """,
                     (user_id, safe_item_seq),
                 )
-                print(f"    ✨ [신규 등록 완료] '{drug_name}' ({safe_item_seq}) 약통에 저장했습니다!")
+                print(f"    [신규 등록 완료] '{drug_name}' ({safe_item_seq}) 약통에 저장했습니다!")
             else:
-                print(f"    🔄 [중복 통과] '{drug_name}'(은)는 이미 내 약통에 존재합니다. (저장 생략)")
+                print(f"    [중복 통과] '{drug_name}'(은)는 이미 내 약통에 존재합니다. (저장 생략)")
 
         db.commit()
     except pymysql.err.IntegrityError as exc:
-        print(f"    ⚠️ [DB 참조 에러] user_id가 users 테이블에 없거나 데이터가 꼬였습니다: {exc}")
+        print(f"    [DB 참조 에러] user_id가 users 테이블에 없거나 데이터가 꼬였습니다: {exc}")
         if db and db.open:
             db.rollback()
+        raise
     except Exception as exc:
-        print(f"    ❌ [클라우드 DB 저장 에러] {exc}")
+        print(f"    [클라우드 DB 저장 에러] {exc}")
         if db and db.open:
             db.rollback()
+        raise
     finally:
         if db and db.open:
             db.close()

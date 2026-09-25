@@ -218,7 +218,9 @@ def get_adherence_summary(
     start_at = datetime.combine(start_date, time.min)
     end_at = datetime.combine(resolved_end_date, time.max)
 
-    schedules = list_schedules(db, user_id, enabled=True)
+    # NOTE: include disabled schedules too. Filtering to enabled=True here would wipe
+    # already-recorded history for a medication the moment it's turned off.
+    schedules = list_schedules(db, user_id)
     logs = (
         db.query(MedicationLog)
         .filter(
@@ -228,7 +230,10 @@ def get_adherence_summary(
         )
         .all()
     )
-    logs_by_schedule_time = {(log.schedule_id, log.scheduled_at): log for log in logs}
+    # Keyed by day (not exact datetime): a schedule's time can be edited later, and an
+    # existing log's recorded scheduled_at must still match so past days don't get
+    # silently reinterpreted using the schedule's *current* time.
+    logs_by_schedule_date = {(log.schedule_id, log.scheduled_at.date()): log for log in logs}
 
     bucket_stats: dict[str, dict[str, int]] = defaultdict(lambda: {"scheduled": 0, "taken": 0, "missed": 0, "skipped": 0})
     time_slot_stats: dict[str, dict[str, int]] = defaultdict(lambda: {"scheduled": 0, "missed": 0})
@@ -243,11 +248,23 @@ def get_adherence_summary(
         for schedule in schedules:
             if target_date < schedule.created_at.date():
                 continue
-            scheduled_at = _scheduled_at(target_date, schedule.scheduled_time)
+
+            log = logs_by_schedule_date.get((schedule.id, target_date))
+
+            if log is not None:
+                # A record already exists for this day: trust it as-is, independent of
+                # whatever the schedule's time/enabled state has since changed to.
+                scheduled_at = log.scheduled_at
+            elif not schedule.enabled:
+                # No record, and the schedule is currently off — don't invent a
+                # retroactive "missed" entry just because it got disabled later.
+                continue
+            else:
+                scheduled_at = _scheduled_at(target_date, schedule.scheduled_time)
+
             if scheduled_at > now:
                 continue
 
-            log = logs_by_schedule_time.get((schedule.id, scheduled_at))
             status_value = log.status if log else "missed"
             if status_value == "scheduled" and scheduled_at < now:
                 status_value = "missed"

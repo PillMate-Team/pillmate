@@ -335,18 +335,25 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
         ]
 
     patient_context = payload.patient_context
-    if _is_placeholder_context(patient_context):
-        if resolved_user_id is None:
+    # Allergy/chronic-disease screening needs user_profile, which only backend-core
+    # has. A client-built context without it (e.g. just a name + med list) must not
+    # silently skip that screening, so fall back to core whenever it's missing.
+    if _is_placeholder_context(patient_context) or not patient_context.get("user_profile"):
+        if resolved_user_id is not None:
+            patient_context = core_client.fetch_patient_context_from_core(resolved_user_id)
+        elif _is_placeholder_context(patient_context):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="patient_context가 없으면 user_id가 필요합니다.",
             )
-        patient_context = core_client.fetch_patient_context_from_core(resolved_user_id)
 
     danger_symptoms = _detect_danger_symptoms(payload.message)
     detected_drug_names = _extract_drug_names_from_text(payload.message)
     drug_check = _build_chat_drug_check(patient_context, detected_drug_names)
     allergy_warnings = _check_allergy_conflicts(patient_context, detected_drug_names)
+    # Attach before the prompt is built so the model actually sees them (rule 8).
+    if drug_check is not None and allergy_warnings:
+        drug_check.allergy_warnings = allergy_warnings
 
     if payload.save_history:
         if session_id is None:
@@ -383,6 +390,7 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
 8. [새로 언급된 약 확인 결과]의 allergy_warnings에 항목이 있으면, 이는 시스템이 이미 확정적으로 대조한 알레르기/기저질환 충돌이므로 cautions와 harmful_combinations에 반드시 반영합니다.
 9. 마지막에는 의사 또는 약사 상담이 필요할 수 있음을 안내합니다.
 10. 주어진 JSON 스키마의 각 필드를 채워서 답변합니다. 해당 사항이 없는 필드는 null로 둡니다.
+11. 약이나 성분을 추천할 때는 환자 상태 JSON의 user_profile.allergies(알레르기)와 user_profile.chronic_diseases(기저질환)를 반드시 확인하고, 해당 알레르기를 유발하거나 해당 기저질환에 금기·주의인 약/성분은 추천하지 말고 피해야 할 약으로 안내합니다.
 """
     user_prompt = f"""
 [환자 상태 JSON]

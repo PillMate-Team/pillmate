@@ -154,11 +154,7 @@ class _DashboardPageState extends State<DashboardPage> {
           ),
           if (!_isLoading)
             Positioned.fill(
-              child: ChatBotOverlay(
-                userId: widget.userId,
-                myMeds: registeredMeds,
-                userName: displayName,
-              ),
+              child: ChatBotOverlay(userId: widget.userId),
             ),
         ],
       ),

@@ -42,7 +42,8 @@ class ServiceRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 502)
 
     def test_chat_context_and_history(self):
-        completion = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='Test answer'))])
+        parsed = chat_service.MedicationAdviceLLMOutput(cautions='Test answer')
+        completion = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(parsed=parsed, refusal=None))])
         def request(method, url, **kwargs):
             self.assertEqual(kwargs['timeout'], 10)
             if url.endswith('/chat/sessions'):
@@ -50,11 +51,12 @@ class ServiceRouteTests(unittest.TestCase):
                 return SimpleNamespace(status_code=200, json=lambda: {'id':11})
             self.assertTrue(url.endswith('/chat/sessions/11/messages'))
             return SimpleNamespace(status_code=200)
-        with patch.object(core_client.requests, 'get', return_value=SimpleNamespace(status_code=200, json=lambda: {'current_medications':[]})) as context, patch.object(core_client.requests, 'request', side_effect=request) as transport, patch.object(chat_service, 'extract_drug_names', return_value=[]), patch.object(chat_service.openai_client.chat.completions, 'create', return_value=completion):
+        with patch.object(core_client.requests, 'get', return_value=SimpleNamespace(status_code=200, json=lambda: {'current_medications':[]})) as context, patch.object(core_client.requests, 'request', side_effect=request) as transport, patch.object(chat_service, 'extract_drug_names', return_value=[]), patch.object(chat_service.openai_client.chat.completions, 'parse', return_value=completion):
             response = self.client.post('/chat/medication-advice', json={'user_id':7,'message':'Hello'})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['session_id'], 11)
-        self.assertEqual(response.json()['answer'], 'Test answer')
+        self.assertEqual(response.json()['answer'], chat_service._format_advice_answer(parsed))
+        self.assertIn('- 주의해야 할 점: Test answer', response.json()['answer'])
         self.assertTrue(context.call_args.args[0].endswith('/api/reports/ai-context/7'))
         self.assertEqual(transport.call_count, 3)
         self.assertEqual(transport.call_args_list[1].kwargs['json']['role'], 'user')

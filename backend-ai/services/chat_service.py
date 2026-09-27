@@ -7,14 +7,20 @@ from fastapi import HTTPException, status
 from openai import OpenAI
 
 from api_models import (
-    MedicationAdviceDrugCheck, MedicationAdviceChatRequest,
-    MedicationAdviceChatResponse, MedicationAdviceSafetySignal,
+    DrugSearchResult,
+    InteractionAnalysisResponse,
+    MedicationAdviceDrugCheck,
+    MedicationAdviceChatRequest,
+    MedicationAdviceChatResponse,
+    MedicationAdviceLLMOutput,
+    MedicationAdviceSafetySignal,
     MedicationAdviceStructuredAnswer,
 )
 from config import OPENAI_API_KEY, OPENAI_MODEL
 from services.interaction_service import run_interaction_pipeline
 from services import core_client
 from services.ai_service import extract_drug_names
+from services.drug_info_service import fetch_medication_detail, parse_medication_detail, search_medications_from_api
 
 openai_client = OpenAI(api_key=OPENAI_API_KEY)
 
@@ -33,14 +39,13 @@ DANGER_SYMPTOM_RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
 )
 
 
-ANSWER_SECTION_KEYS = {
-    "patient_status": ("확인한 환자 상태", "?뺤씤???섏옄 ?곹깭"),
-    "cautions": ("주의해야 할 점", "二쇱쓽?댁빞 ????"),
-    "possible_ingredients_or_medicines": ("일반적으로 고려 가능한 성분/약", "?쇰컲?곸쑝濡?怨좊젮?????덈뒗 ?깅텇/??"),
-    "harmful_combinations": ("피해야 할 성분 또는 조합", "?쇳빐???????먮뒗 議고빀"),
-    "when_to_consult": ("상담이 필요한 경우", "?곷떞???꾩슂??寃쎌슦"),
-}
-
+ANSWER_SECTION_LABELS: tuple[tuple[str, str], ...] = (
+    ("patient_status", "확인한 환자 상태"),
+    ("cautions", "주의해야 할 점"),
+    ("possible_ingredients_or_medicines", "일반적으로 고려할 수 있는 성분/약"),
+    ("harmful_combinations", "피해야 할 약 또는 조합"),
+    ("when_to_consult", "상담이 필요한 경우"),
+)
 
 def _build_session_title(message: str) -> str:
     title = message.strip().replace("\n", " ")
@@ -70,11 +75,17 @@ def _detect_danger_symptoms(message: str) -> list[MedicationAdviceSafetySignal]:
     return signals
 
 
-def _extract_drug_names_from_message(message: str) -> list[str]:
-    if not OPENAI_API_KEY:
+def _extract_drug_names_from_text(text: str | None) -> list[str]:
+    """Pull drug names out of arbitrary Korean text via GPT.
+
+    Used both on the user's own message (what they're asking about) and on the
+    model's own recommendation text (what it just suggested) — the allergy check
+    needs to screen both, not just whatever the user happened to type.
+    """
+    if not text or not OPENAI_API_KEY:
         return []
     try:
-        names = extract_drug_names(message, OPENAI_API_KEY, OPENAI_MODEL)
+        names = extract_drug_names(text, OPENAI_API_KEY, OPENAI_MODEL)
     except Exception:
         return []
 
@@ -143,50 +154,162 @@ def _build_chat_drug_check(patient_context: dict, detected_drug_names: list[str]
     )
 
 
+_IGNORED_PROFILE_VALUES = {"", "-", "미입력", "없음", "해당없음", "해당 없음"}
+
+
+def _parse_registered_terms(raw_value: object) -> list[str]:
+    """Split a user's free-text profile field (e.g. "아스피린, 견과류") into terms.
+
+    Signup stores these as a single comma-separated string (see
+    frontend/lib/features/auth/presentation/pages/signup_page.dart), and reports.py
+    falls back to placeholder text like "미입력"/"없음" when nothing was entered —
+    both are filtered out here so they never get treated as a real term to match on.
+    """
+    if not raw_value or not isinstance(raw_value, str):
+        return []
+    terms = []
+    for part in raw_value.split(","):
+        cleaned = part.strip()
+        if cleaned and cleaned not in _IGNORED_PROFILE_VALUES and cleaned not in terms:
+            terms.append(cleaned)
+    return terms
+
+
+def _check_allergy_conflicts(patient_context: dict, detected_drug_names: list[str]) -> list[str]:
+    """Deterministically flag newly-discussed drugs against the user's registered
+    allergies/chronic diseases, using each drug's official 식약처 주의사항/효능 text.
+
+    This runs independently of the LLM and mirrors how `dur_warnings` are surfaced for
+    drug-drug interactions: the result is returned to the client as-is (see
+    MedicationAdviceDrugCheck.allergy_warnings), so a conflict is never lost just
+    because the model's free-text answer happened not to mention it.
+    """
+    if not detected_drug_names:
+        return []
+
+    profile = patient_context.get("user_profile") or {}
+    allergy_terms = _parse_registered_terms(profile.get("allergies"))
+    chronic_terms = _parse_registered_terms(profile.get("chronic_diseases"))
+    if not allergy_terms and not chronic_terms:
+        return []
+
+    warnings: list[str] = []
+    for drug_name in detected_drug_names:
+        try:
+            item = fetch_medication_detail(drug_name)
+            if item is None:
+                # Chat-extracted names are casual ("타이레놀"), while this API needs the
+                # exact registered product name ("타이레놀정500밀리그람(아세트아미노펜)").
+                # Fall back to search to resolve one before giving up.
+                candidates = search_medications_from_api(drug_name, limit=1)
+                if candidates and candidates[0].get("ITEM_NAME"):
+                    item = fetch_medication_detail(candidates[0]["ITEM_NAME"])
+        except Exception:
+            item = None
+            lookup_failed = True
+        else:
+            lookup_failed = False
+
+        if item is None:
+            warnings.append(
+                f"⚠️ [확인 불완전] '{drug_name}'의 공식 주의사항을 조회하지 못해 "
+                "알레르기/기저질환 대조를 완료하지 못했습니다."
+                if lookup_failed
+                else f"⚠️ [확인 불완전] '{drug_name}'을(를) 공식 의약품 DB에서 찾지 못해 "
+                "알레르기/기저질환 대조를 완료하지 못했습니다."
+            )
+            continue
+
+        detail = parse_medication_detail(item)
+        combined_text = f"{detail.get('efficacy', '')} {detail.get('warning', '')}"
+
+        for term in allergy_terms:
+            if term in combined_text:
+                warnings.append(
+                    f"🚨 [알레르기 주의] '{drug_name}'의 공식 주의사항에 등록하신 알레르기 "
+                    f"키워드 '{term}'이(가) 포함되어 있습니다."
+                )
+        for term in chronic_terms:
+            if term in combined_text:
+                warnings.append(
+                    f"🚨 [기저질환 주의] '{drug_name}'의 공식 주의사항에 등록하신 기저질환 "
+                    f"관련 키워드 '{term}'이(가) 포함되어 있습니다."
+                )
+
+    return warnings
+
+
 def _format_drug_check_for_prompt(drug_check: MedicationAdviceDrugCheck | None) -> str:
     if drug_check is None:
         return "No drug check was run."
     return json.dumps(drug_check.model_dump(), ensure_ascii=False, indent=2)
 
 
-def _parse_structured_answer(
-    answer: str,
-    danger_symptoms: list[MedicationAdviceSafetySignal],
-    detected_drug_names: list[str],
-) -> MedicationAdviceStructuredAnswer:
-    values: dict[str, str | None] = {key: None for key in ANSWER_SECTION_KEYS}
-    current_key: str | None = None
-    buffer: list[str] = []
+def _format_advice_answer(parsed: MedicationAdviceLLMOutput) -> str:
+    """Render the model's guaranteed-structured output as display text.
 
-    def flush() -> None:
-        if current_key:
-            values[current_key] = "\n".join(buffer).strip() or None
+    The bullet text is assembled here, in code, straight from fields the API already
+    forced the model to fill (via OpenAI structured outputs / response_format). It is
+    never re-derived by scanning the model's prose for literal section headers, so the
+    model rewording, reordering or translating a header can no longer break this.
+    """
+    lines = []
+    for field_name, label in ANSWER_SECTION_LABELS:
+        value = getattr(parsed, field_name) or "특이사항 없음"
+        lines.append(f"- {label}: {value}")
+    return "\n".join(lines)
 
-    for raw_line in answer.splitlines():
-        line = raw_line.strip()
-        matched_key = None
-        for key, labels in ANSWER_SECTION_KEYS.items():
-            if any(label in line for label in labels):
-                matched_key = key
-                break
-        if matched_key:
-            flush()
-            current_key = matched_key
-            _, _, remainder = line.partition(":")
-            buffer = [remainder.strip()] if remainder.strip() else []
-        elif current_key:
-            buffer.append(raw_line)
-    flush()
 
-    return MedicationAdviceStructuredAnswer(
-        patient_status=values["patient_status"],
-        cautions=values["cautions"],
-        possible_ingredients_or_medicines=values["possible_ingredients_or_medicines"],
-        harmful_combinations=values["harmful_combinations"],
-        when_to_consult=values["when_to_consult"],
-        danger_symptoms=danger_symptoms,
-        detected_drug_names=detected_drug_names,
-    )
+def _request_structured_advice(system_prompt: str, user_prompt: str) -> MedicationAdviceLLMOutput:
+    """One structured-output call to GPT, with the refusal/empty-parse guards shared
+    by both the initial answer and the allergy-conflict repair pass below."""
+    try:
+        completion = openai_client.chat.completions.parse(
+            model=OPENAI_MODEL,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperature=0.2,
+            response_format=MedicationAdviceLLMOutput,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"복약 상담 답변 생성에 실패했습니다: {exc}",
+        ) from exc
+
+    message = completion.choices[0].message
+    if message.refusal:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"복약 상담 답변이 거부되었습니다: {message.refusal}",
+        )
+    parsed = message.parsed
+    if parsed is None:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="복약 상담 답변 생성에 실패했습니다.")
+    return parsed
+
+
+def _screen_recommended_drugs(
+    patient_context: dict,
+    parsed: MedicationAdviceLLMOutput,
+    already_checked_drug_names: list[str],
+) -> tuple[list[str], list[str]]:
+    """Extract whatever drug/ingredient names the MODEL itself just recommended
+    (not just what the user typed) and run the same deterministic allergy/chronic
+    disease check on them.
+
+    This matters for the common case the user actually described: they report a
+    symptom ("머리가 아파요") without naming any drug at all, so `detected_drug_names`
+    is empty — the drug only appears once GPT suggests one in
+    `possible_ingredients_or_medicines`. Without this step, that suggestion was never
+    screened against the user's registered allergies at all.
+    """
+    recommended = _extract_drug_names_from_text(parsed.possible_ingredients_or_medicines)
+    new_names = [name for name in recommended if name not in already_checked_drug_names]
+    conflicts = _check_allergy_conflicts(patient_context, new_names) if new_names else []
+    return new_names, conflicts
 
 
 def generate_medication_advice(payload: MedicationAdviceChatRequest) -> MedicationAdviceChatResponse:
@@ -221,8 +344,9 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
         patient_context = core_client.fetch_patient_context_from_core(resolved_user_id)
 
     danger_symptoms = _detect_danger_symptoms(payload.message)
-    detected_drug_names = _extract_drug_names_from_message(payload.message)
+    detected_drug_names = _extract_drug_names_from_text(payload.message)
     drug_check = _build_chat_drug_check(patient_context, detected_drug_names)
+    allergy_warnings = _check_allergy_conflicts(patient_context, detected_drug_names)
 
     if payload.save_history:
         if session_id is None:
@@ -250,14 +374,15 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
 
 중요 규칙:
 1. 진단하거나 처방하지 않습니다.
-2. 현재 복용 약, 알레르기, 기저질환, 현재 앓고 있는 질병/증상을 먼저 확인합니다.
+2. 현재 복용 약, 알레르기, 기저질환, 현재 앓고 있는 질병/증상을 먼저 확인하고 답변에 반영합니다.
 3. 전문의약품 임의 복용을 권하지 않습니다.
 4. 위험 증상이 있으면 약 안내보다 병원 또는 약사 상담을 우선 권합니다.
 5. 답변은 쉬운 한국어로 짧고 명확하게 작성합니다.
-6. 답변 형식의 제목은 바꾸거나 생략하지 않습니다.
-7. 이전 대화에서 이미 확인한 정보는 이어서 참고하되, 확실하지 않은 내용은 단정하지 않습니다.
-8. 마지막에는 의사 또는 약사 상담이 필요할 수 있음을 안내합니다.
-9. 위험 증상 신호와 DUR/상호작용 확인 결과가 있으면 답변에 명확히 반영합니다.
+6. 이전 대화에서 이미 확인한 정보는 이어서 참고하되, 확실하지 않은 내용은 단정하지 않습니다.
+7. 위험 증상 신호와 DUR/상호작용 확인 결과가 있으면 답변에 명확히 반영합니다.
+8. [새로 언급된 약 확인 결과]의 allergy_warnings에 항목이 있으면, 이는 시스템이 이미 확정적으로 대조한 알레르기/기저질환 충돌이므로 cautions와 harmful_combinations에 반드시 반영합니다.
+9. 마지막에는 의사 또는 약사 상담이 필요할 수 있음을 안내합니다.
+10. 주어진 JSON 스키마의 각 필드를 채워서 답변합니다. 해당 사항이 없는 필드는 null로 둡니다.
 """
     user_prompt = f"""
 [환자 상태 JSON]
@@ -269,48 +394,58 @@ def generate_medication_advice(payload: MedicationAdviceChatRequest) -> Medicati
 [위험 증상 신호]
 {danger_symptom_text}
 
-[새로 언급된 약과 DUR 확인 결과]
+[새로 언급된 약 확인 결과 (DUR/알레르기/기저질환 대조 포함)]
 {drug_check_text}
 
 [사용자 질문]
 {payload.message}
-
-아래 형식으로 답변하세요.
-- 확인한 환자 상태:
-- 주의해야 할 점:
-- 일반적으로 고려할 수 있는 성분/약:
-- 피해야 할 약 또는 조합:
-- 상담이 필요한 경우:
 """
 
     if payload.save_history and session_id is not None:
         core_client.save_chat_message_to_core(session_id, "user", payload.message)
 
-    try:
-        response = openai_client.chat.completions.create(
-            model=OPENAI_MODEL,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            temperature=0.2,
-        )
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"복약 상담 답변 생성에 실패했습니다: {exc}",
-        ) from exc
+    parsed = _request_structured_advice(system_prompt, user_prompt)
 
-    answer = response.choices[0].message.content
-    if not answer:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="복약 상담 답변이 비어 있습니다.")
+    # The user may never have named a drug at all (e.g. "머리가 아파요"), in which case
+    # detected_drug_names is empty and allergy_warnings above never ran on anything.
+    # The drug only exists once GPT proposes one here — so screen ITS suggestion too.
+    recommended_names, recommendation_conflicts = _screen_recommended_drugs(
+        patient_context, parsed, detected_drug_names
+    )
+    if recommendation_conflicts:
+        # One repair round-trip: tell the model exactly what it got wrong and have it
+        # try again, instead of silently shipping a conflicting recommendation with a
+        # warning bolted on next to it.
+        repair_prompt = (
+            user_prompt
+            + "\n\n[검증 실패 - 반드시 반영]\n"
+            + "방금 추천하려던 아래 약/성분이 사용자의 등록된 알레르기·기저질환과 충돌합니다. "
+            + "이 약/성분은 추천에서 제외하고, 안전한 대안으로 다시 답변하세요.\n"
+            + "\n".join(recommendation_conflicts)
+        )
+        parsed = _request_structured_advice(system_prompt, repair_prompt)
+        recommended_names, recommendation_conflicts = _screen_recommended_drugs(
+            patient_context, parsed, detected_drug_names
+        )
+
+    all_allergy_warnings = allergy_warnings + recommendation_conflicts
+    if drug_check is not None and all_allergy_warnings:
+        drug_check.allergy_warnings = all_allergy_warnings
+
+    answer = _format_advice_answer(parsed)
 
     if payload.save_history and session_id is not None:
         core_client.save_chat_message_to_core(session_id, "assistant", answer)
 
     structured_answer = None
     if payload.include_structured_response:
-        structured_answer = _parse_structured_answer(answer, danger_symptoms, detected_drug_names)
+        # parsed already matches MedicationAdviceCoreFields 1:1 (LLMOutput shares that
+        # base with StructuredAnswer) — just add the two fields our own code computed.
+        structured_answer = MedicationAdviceStructuredAnswer(
+            **parsed.model_dump(),
+            danger_symptoms=danger_symptoms,
+            detected_drug_names=detected_drug_names,
+        )
 
     return MedicationAdviceChatResponse(
         user_id=resolved_user_id,

@@ -48,7 +48,7 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
       final response = await http.get(Uri.parse(
           'http://192.168.55.70:8000/medications/search/drug?item_name=$name'));
       if (response.statusCode == 200) {
-        final List<dynamic> results = json.decode(response.body);
+        final List<dynamic> results = json.decode(utf8.decode(response.bodyBytes));
         if (results.isNotEmpty) {
           final firstResult = results.first as Map<String, dynamic>;
           final normalizedDrug = {
@@ -113,10 +113,10 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
       );
 
       if (medResponse.statusCode != 200 && medResponse.statusCode != 201) {
-        throw Exception('약 등록 실패: ${medResponse.body}');
+        throw Exception('약 등록 실패: ${utf8.decode(medResponse.bodyBytes)}');
       }
 
-      final medData = json.decode(medResponse.body) as Map<String, dynamic>;
+      final medData = json.decode(utf8.decode(medResponse.bodyBytes)) as Map<String, dynamic>;
       final medId = medData['user_medication_id'] ?? medData['id'];
 
       if (medId == null) {
@@ -142,11 +142,11 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
 
         if (scheduleResponse.statusCode != 200 &&
             scheduleResponse.statusCode != 201) {
-          throw Exception('스케줄 등록 실패: ${scheduleResponse.body}');
+          throw Exception('스케줄 등록 실패: ${utf8.decode(scheduleResponse.bodyBytes)}');
         }
 
         final scheduleData =
-            json.decode(scheduleResponse.body) as Map<String, dynamic>;
+            json.decode(utf8.decode(scheduleResponse.bodyBytes)) as Map<String, dynamic>;
         final scheduleId = scheduleData['id'] as int?;
         if (scheduleId != null) {
           NotificationService.scheduleMedicationReminder(

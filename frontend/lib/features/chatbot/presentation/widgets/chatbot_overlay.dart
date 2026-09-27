@@ -20,14 +20,10 @@ class _SectionConfig {
 
 class ChatBotOverlay extends StatefulWidget {
   final int userId;
-  final List<dynamic> myMeds;
-  final String userName;
 
   const ChatBotOverlay({
     super.key,
     required this.userId,
-    required this.myMeds,
-    required this.userName,
   });
 
   @override
@@ -71,24 +67,15 @@ class _ChatBotOverlayState extends State<ChatBotOverlay> {
     });
     _scrollToBottom();
 
-    final patientContext = {
-      "user_name": widget.userName,
-      "current_medications": widget.myMeds.map((med) {
-        return {
-          "name": med['name'] ?? med['drug_name'] ?? "",
-          if (med['time'] != null) "time": med['time'],
-        };
-      }).toList(),
-    };
-
     try {
+      // patient_context는 보내지 않는다. 서버가 user_id로 backend-core에서
+      // 알레르기/기저질환이 포함된 전체 환자 정보를 조회해 추천에 반영한다.
       final response = await http.post(
         Uri.parse('http://192.168.55.70:8001/chat/medication-advice'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           "user_id": widget.userId,
           "message": text,
-          "patient_context": patientContext,
           "conversation_history": _messages
               .map((msg) => {
                     "role": msg['role'] == "ai" ? "assistant" : "user",

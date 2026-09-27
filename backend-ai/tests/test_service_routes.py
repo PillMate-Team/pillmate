@@ -62,6 +62,26 @@ class ServiceRouteTests(unittest.TestCase):
         self.assertEqual(transport.call_args_list[1].kwargs['json']['role'], 'user')
         self.assertEqual(transport.call_args_list[2].kwargs['json']['role'], 'assistant')
 
+    def test_chat_uses_core_profile_and_prompts_allergy_warnings(self):
+        # The app sends a partial context without user_profile: allergies must still
+        # be loaded from core, and the allergy conflict must reach the LLM prompt.
+        parsed = chat_service.MedicationAdviceLLMOutput(cautions='ok')
+        completion = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(parsed=parsed, refusal=None))])
+        core_context = {'user_profile': {'allergies': '아스피린', 'chronic_diseases': '미입력'}, 'current_medications': []}
+        detail = {'ITEM_NAME': '아스피린정', 'EE_DOC_DATA': '해열', 'NB_DOC_DATA': '아스피린 과민증 환자 금기'}
+        with patch.object(core_client.requests, 'get', return_value=SimpleNamespace(status_code=200, json=lambda: core_context)) as context, \
+                patch.object(chat_service, 'extract_drug_names', side_effect=[['아스피린정'], []]), \
+                patch.object(chat_service, 'fetch_medication_detail', return_value=detail), \
+                patch.object(chat_service, '_build_chat_drug_check', return_value=chat_service.MedicationAdviceDrugCheck(status='not_enough_drugs_to_check')), \
+                patch.object(chat_service.openai_client.chat.completions, 'parse', return_value=completion) as llm:
+            response = self.client.post('/chat/medication-advice', json={'user_id': 7, 'message': '아스피린정 먹어도 돼?', 'patient_context': {'user_name': 'A'}, 'save_history': False})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(context.call_args.args[0].endswith('/api/reports/ai-context/7'))
+        user_prompt = llm.call_args.kwargs['messages'][1]['content']
+        self.assertIn('아스피린', user_prompt)
+        self.assertIn('알레르기 주의', user_prompt)
+        self.assertTrue(response.json()['drug_check']['allergy_warnings'])
+
     def test_registration_error(self):
         with patch.object(core_client.requests, 'request', side_effect=TimeoutError('offline')):
             response = self.client.post('/ocr/interaction-check', json={'user_id':7,'medications':[{'item_seq':'123','drug_name':'A'}]})

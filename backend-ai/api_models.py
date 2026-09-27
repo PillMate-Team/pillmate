@@ -132,17 +132,53 @@ class MedicationAdviceDrugCheck(BaseModel):
     checked_drug_names: list[str] = Field(default_factory=list)
     item_codes: dict[str, str] = Field(default_factory=dict)
     dur_warnings: list[str] = Field(default_factory=list)
+    # Deterministic match against the user's registered allergies/chronic diseases —
+    # computed in code (like dur_warnings), never left to the LLM to notice on its own.
+    allergy_warnings: list[str] = Field(default_factory=list)
     ai_report: str | None = None
     status: str
     error: str | None = None
 
 
-class MedicationAdviceStructuredAnswer(BaseModel):
-    patient_status: str | None = None
-    cautions: str | None = None
-    possible_ingredients_or_medicines: str | None = None
-    harmful_combinations: str | None = None
-    when_to_consult: str | None = None
+class MedicationAdviceCoreFields(BaseModel):
+    """The 5 free-text fields that make up the chatbot's advice.
+
+    Shared base for MedicationAdviceLLMOutput (what we force the model to fill) and
+    MedicationAdviceStructuredAnswer (what we return to the client), so the field
+    definitions live in exactly one place instead of two copies drifting apart.
+    """
+
+    patient_status: str | None = Field(
+        default=None,
+        description="확인한 환자 상태(복용 중인 약, 알레르기, 기저질환, 현재 증상) 요약. 특이사항이 없으면 null.",
+    )
+    cautions: str | None = Field(default=None, description="이번 답변에서 사용자가 주의해야 할 점. 없으면 null.")
+    possible_ingredients_or_medicines: str | None = Field(
+        default=None, description="일반적으로 고려할 수 있는 성분 또는 약. 없으면 null."
+    )
+    harmful_combinations: str | None = Field(
+        default=None, description="피해야 할 약 또는 조합. 없으면 null."
+    )
+    when_to_consult: str | None = Field(
+        default=None, description="의사 또는 약사 상담이 필요한 경우. 없으면 null."
+    )
+
+
+class MedicationAdviceLLMOutput(MedicationAdviceCoreFields):
+    """Schema the model is forced to fill via OpenAI structured outputs.
+
+    Used instead of asking the model for free-form text with literal Korean section
+    headers and then scanning its prose for those headers — that approach breaks the
+    moment the model rewords a header, so the fields here are the only contract.
+
+    Deliberately does NOT include danger_symptoms/detected_drug_names: those are
+    produced by our own deterministic, rule-based code (keyword detection, a
+    dedicated extraction step), not by this LLM call — see
+    MedicationAdviceStructuredAnswer, which adds them back for the API response.
+    """
+
+
+class MedicationAdviceStructuredAnswer(MedicationAdviceCoreFields):
     danger_symptoms: list[MedicationAdviceSafetySignal] = Field(default_factory=list)
     detected_drug_names: list[str] = Field(default_factory=list)
 

@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import re
-import tempfile
-from pathlib import Path
 
-import requests
 from fastapi import HTTPException, UploadFile, status
 
 from api_models import (
@@ -15,11 +12,12 @@ from api_models import (
     OCRRegisterSelectionRequest,
     OCRRegisterSelectionResponse,
 )
-from config import BACKEND_CORE_URL, CLOVA_SECRET, CLOVA_URL, DRUG_API_KEY, OPENAI_API_KEY, OPENAI_MODEL
-from interaction_runner import run_interaction_pipeline
+from config import DRUG_API_KEY, OPENAI_API_KEY, OPENAI_MODEL
+from services.interaction_service import run_interaction_pipeline
+from services import core_client
 from services.ai_service import extract_drug_names
 from services.drug_info_service import search_medications_from_api
-from services.ocr_service import extract_text_from_image
+from services.ocr_service import extract_text_from_upload
 
 
 _DOSAGE_SUFFIX_RE = re.compile(r"\s*\d+(\.\d+)?\s*(mg|g|mcg|ml|iu|밀리그램|마이크로그램|그램|밀리리터)\b.*$", re.IGNORECASE)
@@ -139,34 +137,19 @@ def build_ocr_candidates_from_text(extracted_text: str, limit_per_drug: int = 5)
 
 
 async def build_ocr_candidates_from_image(file: UploadFile, limit_per_drug: int = 5) -> OCRCandidateResponse:
-    suffix = Path(file.filename or "upload.jpg").suffix or ".jpg"
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
-        temp_path = Path(temp_file.name)
-        temp_file.write(await file.read())
-
-    try:
-        extracted_text = extract_text_from_image(str(temp_path), CLOVA_URL, CLOVA_SECRET)
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"OCR failed: {exc}") from exc
-    finally:
-        temp_path.unlink(missing_ok=True)
-
+    extracted_text = await extract_text_from_upload(file, error_prefix="OCR failed")
     return build_ocr_candidates_from_text(extracted_text, limit_per_drug=limit_per_drug)
 
 
-def _request_core(method: str, path: str, **kwargs) -> requests.Response:
-    core_url = BACKEND_CORE_URL.rstrip("/")
-    try:
-        response = requests.request(method, f"{core_url}{path}", timeout=10, **kwargs)
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"backend-core request failed: {exc}") from exc
-
-    if response.status_code >= 400:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"backend-core request failed: {response.text}",
-        )
-    return response
+def _request_core(method: str, path: str, **kwargs):
+    # Preserve this endpoint family's existing error messages.
+    return core_client.request_core(
+        method,
+        path,
+        connection_error_prefix="backend-core request failed",
+        response_error_prefix="backend-core request failed",
+        **kwargs,
+    )
 
 
 def _fetch_existing_user_drug_names(user_id: int) -> list[str]:

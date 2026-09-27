@@ -17,12 +17,9 @@ from api_models import (
     TextAnalysisRequest,
 )
 
-from api_services import (
-    analyze_extracted_text,
-    analyze_interactions,
-    analyze_uploaded_image,
-    generate_medication_advice,
-)
+from services.chat_service import generate_medication_advice
+from services.interaction_service import analyze_interactions
+from services.ocr_service import analyze_extracted_text, analyze_uploaded_image
 from services.ocr_registration_service import (
     build_ocr_candidates_from_image,
     build_ocr_candidates_from_text,

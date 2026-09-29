@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:pillmate_flutter/core/network/api_client.dart';
@@ -37,10 +38,18 @@ class _SearchPageState extends State<SearchPage> {
         _isLoading = false;
       });
     } catch (e) {
-      setState(() => _isLoading = false);
+      setState(() {
+        _searchResults = [];
+        _isLoading = false;
+      });
       if (mounted) {
+        String message = "검색 중 오류가 발생했습니다.";
+        if (e is DioException && e.response?.data is Map) {
+          final detail = (e.response!.data as Map)['detail'];
+          if (detail != null) message = detail.toString();
+        }
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("검색 중 오류가 발생했습니다.")),
+          SnackBar(content: Text(message)),
         );
       }
     }

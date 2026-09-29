@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 import requests
 
@@ -52,9 +52,20 @@ def search_drug(item_name: str = Query(...)):
         "type": "json",
     }
 
-    response = requests.get(url, params=params)
+    try:
+        response = requests.get(url, params=params, timeout=10)
+        data = response.json()
+    except (requests.RequestException, ValueError) as e:
+        raise HTTPException(status_code=502, detail=f"의약품 공공 API 호출 실패: {e}")
 
-    data = response.json()
+    # 공공데이터 게이트웨이 에러는 body 없이 OpenAPI_ServiceResponse로 내려온다.
+    gateway_error = data.get("OpenAPI_ServiceResponse")
+    if gateway_error:
+        header = gateway_error.get("cmmMsgHeader", {})
+        raise HTTPException(
+            status_code=502,
+            detail=f"의약품 공공 API 오류: {header.get('errMsg')} ({header.get('returnReasonCode')})",
+        )
 
     items = data.get("body", {}).get("items", [])
 

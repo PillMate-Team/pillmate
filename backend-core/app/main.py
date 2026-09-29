@@ -2,11 +2,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.database import Base, engine
-import app.models  # noqa: F401
+from app.db_setup import setup_db
 from app.routers import alarm, auth, chat, health, medication_schedules, medications, reports, user_medications, users
 
-Base.metadata.create_all(bind=engine)
+# 테이블 생성 + 기존 테이블에 새 컬럼(alarm_enabled 등) 추가
+setup_db()
 
 app = FastAPI(title=settings.app_name, version=settings.app_version)
 

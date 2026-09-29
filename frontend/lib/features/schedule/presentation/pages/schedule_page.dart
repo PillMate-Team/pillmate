@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:pillmate_flutter/core/network/api_client.dart';
+import 'package:pillmate_flutter/core/notifications/notification_service.dart';
 import 'package:pillmate_flutter/core/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import 'package:pillmate_flutter/features/schedule/presentation/pages/calendar_page.dart';
@@ -96,6 +97,7 @@ class _SchedulePageState extends State<SchedulePage> {
       'status': status,
       'user_medication_id': userMedication?['id'],
       'schedule_id': schedule['id'],
+      'alarm_enabled': schedule['alarm_enabled'] as bool? ?? true,
     };
   }
 
@@ -156,6 +158,49 @@ class _SchedulePageState extends State<SchedulePage> {
           const SnackBar(content: Text("상태 업데이트에 실패했습니다.")),
         );
       }
+    }
+  }
+
+  // 🔔 알람 켜기/끄기: 복약 일정과 기록은 유지하고 알림만 on/off
+  Future<void> _toggleAlarm(Map<String, dynamic> item) async {
+    final scheduleId = item['schedule_id'] as int?;
+    if (scheduleId == null) return;
+
+    final previous = item['alarm_enabled'] as bool? ?? true;
+    final next = !previous;
+    setState(() => item['alarm_enabled'] = next);
+
+    try {
+      await _apiClient.patch(
+        '/users/${widget.userId}/medication-schedules/$scheduleId',
+        data: {'alarm_enabled': next},
+      );
+
+      if (next) {
+        await NotificationService.scheduleMedicationReminder(
+          scheduleId: scheduleId,
+          drugName: item['item_name']?.toString() ?? '약',
+          scheduledTime: item['intake_time']?.toString() ?? '08:00:00',
+          mealTiming: item['meal_timing']?.toString(),
+        );
+      } else {
+        await NotificationService.cancelReminder(scheduleId);
+      }
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(next ? "복약 알람을 켰습니다." : "복약 알람을 껐습니다."),
+            duration: const Duration(seconds: 1),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => item['alarm_enabled'] = previous);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("알람 설정 변경에 실패했습니다.")),
+      );
     }
   }
 
@@ -402,6 +447,7 @@ class _SchedulePageState extends State<SchedulePage> {
     final status = item['status']?.toString().toLowerCase();
     final bool isTaken = status == "taken";
     final bool hasSchedule = item['schedule_id'] != null;
+    final bool alarmOn = item['alarm_enabled'] as bool? ?? true;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -458,11 +504,6 @@ class _SchedulePageState extends State<SchedulePage> {
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      if (hasSchedule) ...[
-                        Icon(LucideIcons.bell,
-                            size: 12, color: AppTheme.primaryBlue),
-                        const SizedBox(width: 4),
-                      ],
                       Text(
                         item['intake_time'],
                         style: TextStyle(color: Colors.grey[500], fontSize: 13),
@@ -479,6 +520,17 @@ class _SchedulePageState extends State<SchedulePage> {
                 ],
               ),
             ),
+            if (hasSchedule)
+              IconButton(
+                onPressed: () => _toggleAlarm(item),
+                tooltip: alarmOn ? "알람 끄기" : "알람 켜기",
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  alarmOn ? LucideIcons.bell : LucideIcons.bellOff,
+                  size: 20,
+                  color: alarmOn ? AppTheme.primaryBlue : Colors.grey[400],
+                ),
+              ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(

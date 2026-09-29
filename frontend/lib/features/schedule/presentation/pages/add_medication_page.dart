@@ -95,7 +95,9 @@ class _AddMedicationPageState extends State<AddMedicationPage> {
       final body = {
         "item_seq": _selectedDrug!['item_seq']?.toString() ?? '',
         "dosage":
-            _dosageController.text.isEmpty ? '1정' : _dosageController.text,
+            _dosageController.text.trim().isEmpty
+                ? '1$_selectedUnit'
+                : '${_dosageController.text.trim()}$_selectedUnit',
         "frequency": _selectedFrequency,
         "drug_name": _selectedDrug!['drug_name']?.toString() ?? '',
         "manufacturer":

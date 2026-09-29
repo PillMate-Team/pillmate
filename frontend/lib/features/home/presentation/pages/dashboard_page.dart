@@ -37,7 +37,7 @@ class _DashboardPageState extends State<DashboardPage> {
     try {
       await NotificationService.requestPermissions();
       final url = Uri.parse(
-          'http://192.168.55.70:8000/users/${widget.userId}/medication-schedules?enabled=true');
+          'http://192.168.55.70:8000/users/${widget.userId}/medication-schedules?enabled=true&alarm_enabled=true');
       final response = await http.get(url);
       if (response.statusCode == 200) {
         final List<dynamic> raw = jsonDecode(utf8.decode(response.bodyBytes));

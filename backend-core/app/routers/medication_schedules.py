@@ -36,9 +36,10 @@ def create_medication_schedule(user_id: int, payload: MedicationScheduleCreate, 
 def list_medication_schedules(
     user_id: int,
     enabled: bool | None = Query(default=None),
+    alarm_enabled: bool | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    return list_schedules(db, user_id, enabled=enabled)
+    return list_schedules(db, user_id, enabled=enabled, alarm_enabled=alarm_enabled)
 
 
 @router.get("/medication-schedules/{schedule_id}", response_model=MedicationScheduleDetailRead)

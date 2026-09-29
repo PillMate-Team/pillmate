@@ -79,6 +79,7 @@ def create_schedule(db: Session, user_id: int, payload: MedicationScheduleCreate
         scheduled_time=payload.scheduled_time,
         meal_timing=payload.meal_timing,
         enabled=payload.enabled,
+        alarm_enabled=payload.alarm_enabled,
     )
     db.add(schedule)
     db.commit()
@@ -86,7 +87,9 @@ def create_schedule(db: Session, user_id: int, payload: MedicationScheduleCreate
     return get_schedule_or_404(db, user_id, schedule.id)
 
 
-def list_schedules(db: Session, user_id: int, enabled: bool | None = None) -> list[MedicationSchedule]:
+def list_schedules(
+    db: Session, user_id: int, enabled: bool | None = None, alarm_enabled: bool | None = None
+) -> list[MedicationSchedule]:
     ensure_user_exists(db, user_id)
     query = (
         db.query(MedicationSchedule)
@@ -98,6 +101,8 @@ def list_schedules(db: Session, user_id: int, enabled: bool | None = None) -> li
     )
     if enabled is not None:
         query = query.filter(MedicationSchedule.enabled == enabled)
+    if alarm_enabled is not None:
+        query = query.filter(MedicationSchedule.alarm_enabled == alarm_enabled)
     return query.order_by(MedicationSchedule.scheduled_time.asc(), MedicationSchedule.id.asc()).all()
 
 

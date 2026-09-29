@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.user_medication import UserMedicationDetailRead
 
@@ -9,19 +9,38 @@ from app.schemas.user_medication import UserMedicationDetailRead
 MedicationLogStatus = Literal["scheduled", "taken", "missed", "skipped"]
 
 
+def validate_alarm_time(value: time) -> time:
+    # Mobile reminders use Asia/Seoul wall-clock time at minute precision.
+    if value.tzinfo is not None or value.second or value.microsecond:
+        raise ValueError("Use a local HH:MM or HH:MM:00 time without a timezone offset.")
+    return value
+
+
+AlarmTime = Annotated[time, AfterValidator(validate_alarm_time)]
+
+
 class MedicationScheduleCreate(BaseModel):
     user_medication_id: int
     time_of_day: str | None = Field(default=None, max_length=30)
-    scheduled_time: time
+    scheduled_time: AlarmTime
     meal_timing: str | None = Field(default=None, max_length=30)
     enabled: bool = True
+    alarm_enabled: bool = True
 
 
 class MedicationScheduleUpdate(BaseModel):
     time_of_day: str | None = Field(default=None, max_length=30)
-    scheduled_time: time | None = None
+    scheduled_time: AlarmTime | None = None
     meal_timing: str | None = Field(default=None, max_length=30)
     enabled: bool | None = None
+    alarm_enabled: bool | None = None
+
+    @field_validator("scheduled_time", "enabled", "alarm_enabled")
+    @classmethod
+    def reject_explicit_null(cls, value):
+        if value is None:
+            raise ValueError("This field cannot be null; omit it to keep the existing value.")
+        return value
 
 
 class MedicationScheduleRead(BaseModel):
@@ -33,6 +52,7 @@ class MedicationScheduleRead(BaseModel):
     scheduled_time: time
     meal_timing: str | None
     enabled: bool
+    alarm_enabled: bool
     created_at: datetime
 
 

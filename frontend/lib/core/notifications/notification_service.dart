@@ -33,6 +33,11 @@ class NotificationService {
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     await android?.requestNotificationsPermission();
+    // Android 14+는 정확한 알람 권한이 기본 거부 → 설정 화면으로 허용 요청
+    if (android != null &&
+        (await android.canScheduleExactNotifications() ?? true) == false) {
+      await android.requestExactAlarmsPermission();
+    }
 
     final ios = _plugin.resolvePlatformSpecificImplementation<
         IOSFlutterLocalNotificationsPlugin>();
@@ -60,6 +65,11 @@ class NotificationService {
 
     final mealNote = mealTiming != null ? ' ($mealTiming)' : '';
 
+    // 정확한 알람 권한이 없으면 약간 지연될 수 있는 일반 알람으로 예약
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    final canExact = await android?.canScheduleExactNotifications() ?? true;
+
     await _plugin.zonedSchedule(
       scheduleId,
       '💊 복약 알림',
@@ -84,7 +94,9 @@ class NotificationService {
       ),
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: canExact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle,
       matchDateTimeComponents: DateTimeComponents.time,
     );
   }
@@ -107,8 +119,9 @@ class NotificationService {
       final drugName = med?['drug_name']?.toString() ?? '약';
       final mealTiming = s['meal_timing']?.toString();
       final enabled = s['enabled'] as bool? ?? true;
+      final alarmEnabled = s['alarm_enabled'] as bool? ?? true;
 
-      if (id != null && scheduledTime != null && enabled) {
+      if (id != null && scheduledTime != null && enabled && alarmEnabled) {
         await scheduleMedicationReminder(
           scheduleId: id,
           drugName: drugName,

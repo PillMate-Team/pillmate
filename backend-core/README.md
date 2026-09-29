@@ -80,11 +80,20 @@ can still be cleared. A medication/schedule outside the requested user's scope
 returns 404. These checks follow the existing user-ID-based API; they do not add
 authentication or verify the caller's identity.
 
-### Frontend integration handoff (not implemented here)
+### Frontend integration
 
-This change only implements the backend. The current frontend does not inspect
-`alarm_enabled` yet, so saving a muted preference alone will not silence a device.
-The frontend owner should:
+Implemented in the Flutter app:
+
+- `schedule_page.dart`: each scheduled medication card has a bell toggle
+  (🔔 on / 🔕 off). Tapping it sends `PATCH {"alarm_enabled": ...}`, then
+  reserves or cancels that schedule's device notification. On failure the
+  toggle reverts.
+- `dashboard_page.dart`: syncs notifications from
+  `?enabled=true&alarm_enabled=true`.
+- `NotificationService.rescheduleAll`: also skips schedules whose
+  `alarm_enabled` is false (missing is treated as true).
+
+Integration rules:
 
 - Send `PATCH` with `{"alarm_enabled": false}` to mute or `true` to unmute.
 - Reserve notifications only when both `enabled` and `alarm_enabled` are true.
@@ -96,15 +105,15 @@ The frontend owner should:
 - Keep using the unfiltered schedule list for calendar and medication views,
   so muted medications remain visible.
 
-The existing dashboard already calls `NotificationService.rescheduleAll` when
-loading schedules; the frontend owner can extend that integration. The backend
+The backend
 cannot cancel a notification already on a device. The older `/alarm/*` API is
 unchanged; the current mobile flow uses `/medication-schedules`.
 
 ### Database upgrade and tests
 
-Before starting the updated backend against an existing database, run the
-following from `backend-core`, with `DATABASE_URL` pointing at the intended DB:
+Application startup (`app/main.py`) calls `setup_db()`, so starting the server
+upgrades an existing database automatically. To upgrade or test manually, run
+the following from `backend-core`, with `DATABASE_URL` pointing at the intended DB:
 
 ```bash
 python -m app.db_setup
@@ -114,8 +123,7 @@ python -X utf8 -m unittest discover -s tests -v
 `db_setup` creates fresh tables and adds `alarm_enabled BOOLEAN NOT NULL DEFAULT
 TRUE` to an existing `medication_schedules` table on SQLite or MySQL. Existing
 rows retain their data and start with alarms enabled. Rerunning setup preserves
-any saved alarm preferences. Run setup once before restarting backend workers;
-application startup's `create_all` alone cannot upgrade an existing table.
+any saved alarm preferences, so running it on every startup is safe.
 Tests use isolated in-memory SQLite databases and do not connect to `.env`'s DB.
 
 ## Server setup

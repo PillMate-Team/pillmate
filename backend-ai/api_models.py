@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
@@ -108,6 +108,7 @@ class InteractionAnalysisResponse(BaseModel):
     item_codes: dict[str, str]
     dur_warnings: list[str]
     ai_report: str
+    risk_level: Literal["safe", "caution", "risk"]
 
 
 class MedicationAdviceChatRequest(BaseModel):

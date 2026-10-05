@@ -69,26 +69,34 @@ def summarize_medication(drug_name: str, efficacy: str, warning: str, api_key: s
 
     return call_chatgpt(prompt, api_key=api_key, model=model)
 
+_DUR_AI_RISK_CRITERIA = """
+        위험도 판단 기준:
+        - 위험: 함께 복용하면 생명에 지장을 줄 수 있음
+        - 주의: 함께 복용하면 부작용이 우려됨
+        - 안전: 함께 복용해도 큰 문제가 없음
+"""
+
+# 첫 줄의 RISK 태그는 interaction_service.parse_risk_level이 읽어서 risk_level로 변환하고,
+# 사용자에게 보여주는 리포트에서는 제거한다.
+_DUR_AI_OUTPUT_FORMAT = """
+        반드시 아래 형식으로만 답해주세요.
+        1번째 줄: RISK: 다음 셋 중 정확히 하나의 단어 (위험, 주의, 안전)
+        2번째 줄부터: 이유를 2~4문장으로 설명 (의학적 근거 포함)
+        위험도 기준 문장이나 이 형식 안내 문장은 답변에 다시 쓰지 마세요.
+"""
+
+
 def dur_ai(drug_names, dur_text, item_codes, api_key, model):
     if dur_text.strip():
         prompt = f"""
         당신은 복약 상담을 돕는 전문 AI 약사입니다.
         사용자가 복용 중인 약 목록은 다음과 같습니다: {", ".join(drug_names)}
 
-        아래의 식약처 DUR 결과를 최우선 근거로 사용해,
-        약 간의 상호작용에서 위험도를 위험/주의/안전으로 판단해주세요.
-        <기준>
-        위험 : 같이 복용하면 생명에 지장
-        주의 : 같이 복용하면 부작용 우려(의학적 근거 100% 첨부)
-        안전 : 같이 복용해도 큰 문제 없음
-
-
+        아래의 식약처 DUR 결과를 최우선 근거로 사용해 약 조합의 위험도를 판단해주세요.
+        {_DUR_AI_RISK_CRITERIA}
         [식약처 DUR 결과]
         {dur_text}
-
-        아래 형식으로 답해주세요:
-        현재 약 조합의 위험도는 [위험/주의/안전] 중 하나입니다.
-        이유: (식약처 DUR 결과를 근거로 간략히 설명 or 의학적 근거를 항상 첨부)
+        {_DUR_AI_OUTPUT_FORMAT}
         """
     else:
         prompt = f"""
@@ -96,16 +104,9 @@ def dur_ai(drug_names, dur_text, item_codes, api_key, model):
         사용자가 복용 중인 약 목록은 다음과 같습니다: {", ".join(drug_names)}
 
         식약처 DUR 결과가 없습니다.
-        일반적인 약물 상호작용 관점에서 위험도를 추정해주세요.
-
-        아래 형식으로 답해주세요:
-        현재 약 조합의 위험도는 [위험/주의/안전] 중 하나입니다.
-        <기준>
-        위험 : 같이 복용하면 생명에 지장
-        주의 : 같이 복용하면 부작용 우려(의학적 근거 100% 첨부)
-        안전 : 같이 복용해도 큰 문제 없음
-        
-        이유: (의학적 근거를 항상 첨부)
+        일반적인 약물 상호작용 관점에서 약 조합의 위험도를 추정해주세요.
+        {_DUR_AI_RISK_CRITERIA}
+        {_DUR_AI_OUTPUT_FORMAT}
         """
 
     return call_chatgpt(prompt, api_key=api_key, model=model)

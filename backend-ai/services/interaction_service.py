@@ -1,6 +1,7 @@
 """DUR lookup, combination checking and interaction analysis."""
 from __future__ import annotations
 
+import re
 import time
 
 import requests
@@ -113,6 +114,46 @@ def check_dur_api(item_codes: dict[str, int], api_key: str) -> list[str]:
     return dur_warnings
 
 
+_RISK_ORDER = {"safe": 0, "caution": 1, "risk": 2}
+_RISK_TAG_PATTERN = re.compile(r"^\s*\**\s*RISK\s*[:：]\s*\**\s*(위험|주의|안전)", re.IGNORECASE)
+_RISK_TAG_TO_LEVEL = {"위험": "risk", "주의": "caution", "안전": "safe"}
+
+
+def parse_risk_level(dur_warnings: list[str], ai_report: str | None) -> tuple[str, str | None]:
+    """AI 리포트 첫 줄의 RISK 태그와 DUR 결과로 risk_level(safe/caution/risk)을 정한다.
+
+    문장 속 '위험'/'주의' 단어를 찾는 방식은 AI가 기준 문장을 그대로 따라 쓰면
+    항상 경고로 판정되므로, 태그 한 줄만 읽는다. 반환되는 리포트에서는 태그 줄을 제거한다.
+    """
+    # 식약처 DUR 병용금기는 공식 근거이므로 AI 판단보다 우선한다.
+    if any("[식약처 DUR 경고]" in warning for warning in dur_warnings):
+        floor = "risk"
+    elif dur_warnings:
+        floor = "caution"  # DUR 조회 불완전 등
+    else:
+        floor = "safe"
+
+    if ai_report is None:
+        return floor, None
+
+    lines = ai_report.strip().splitlines()
+    ai_level = None
+    for index, line in enumerate(lines):
+        match = _RISK_TAG_PATTERN.match(line)
+        if match:
+            ai_level = _RISK_TAG_TO_LEVEL[match.group(1)]
+            lines.pop(index)
+            break
+    cleaned_report = "\n".join(lines).strip()
+
+    # 태그를 못 읽으면 안전하다고 단정하지 않고 '주의'로 둔다.
+    if ai_level is None:
+        ai_level = "caution"
+
+    level = ai_level if _RISK_ORDER[ai_level] >= _RISK_ORDER[floor] else floor
+    return level, cleaned_report
+
+
 def run_interaction_pipeline(drug_names: list[str], *, include_ai: bool = True) -> dict:
     cleaned_drug_names = [name.strip() for name in drug_names if name.strip()]
     if len(cleaned_drug_names) < 2:
@@ -147,11 +188,14 @@ def run_interaction_pipeline(drug_names: list[str], *, include_ai: bool = True) 
         )
         print(ai_report)
 
+    risk_level, ai_report = parse_risk_level(dur_warnings, ai_report)
+
     return {
         "drug_names": cleaned_drug_names,
         "item_codes": item_codes,
         "dur_warnings": dur_warnings,
         "ai_report": ai_report,
+        "risk_level": risk_level,
     }
 
 
@@ -188,4 +232,6 @@ def analyze_interactions(user_id: str | None = None, drug_names: list[str] | Non
         item_codes=result["item_codes"],
         dur_warnings=result["dur_warnings"],
         ai_report=result["ai_report"] or "",
+        risk_level=result.get("risk_level")
+        or parse_risk_level(result["dur_warnings"], result["ai_report"])[0],
     )

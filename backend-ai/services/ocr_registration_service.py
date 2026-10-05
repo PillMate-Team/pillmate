@@ -13,7 +13,7 @@ from api_models import (
     OCRRegisterSelectionResponse,
 )
 from config import DRUG_API_KEY, OPENAI_API_KEY, OPENAI_MODEL
-from services.interaction_service import run_interaction_pipeline
+from services.interaction_service import parse_risk_level, run_interaction_pipeline
 from services import core_client
 from services.ai_service import extract_drug_names
 from services.drug_info_service import search_medications_from_api
@@ -164,15 +164,6 @@ def _fetch_existing_user_drug_names(user_id: int) -> list[str]:
     return _dedupe(names)
 
 
-def _classify_interaction_risk(dur_warnings: list[str], ai_report: str | None, status_text: str = "") -> str:
-    text = "\n".join(dur_warnings + [ai_report or "", status_text]).lower()
-    if any(keyword in text for keyword in ("danger", "forbidden", "taboo", "금기", "위험", "prohbt")):
-        return "risk"
-    if dur_warnings or any(keyword in text for keyword in ("caution", "주의", "consult", "상담")):
-        return "caution"
-    return "safe"
-
-
 def check_selected_medication_interactions(payload: OCRInteractionCheckRequest) -> OCRInteractionCheckResponse:
     existing_drug_names = _fetch_existing_user_drug_names(payload.user_id)
     new_drug_names = _dedupe([medication.drug_name for medication in payload.medications])
@@ -207,7 +198,7 @@ def check_selected_medication_interactions(payload: OCRInteractionCheckRequest) 
 
     dur_warnings = result["dur_warnings"]
     ai_report = result["ai_report"]
-    risk_level = _classify_interaction_risk(dur_warnings, ai_report)
+    risk_level = result.get("risk_level") or parse_risk_level(dur_warnings, ai_report)[0]
     can_register = risk_level != "risk"
     message = (
         "Potentially dangerous combination found. Registration should wait for clinician or pharmacist confirmation."

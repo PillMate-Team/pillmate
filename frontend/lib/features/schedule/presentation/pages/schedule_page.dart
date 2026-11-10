@@ -175,7 +175,18 @@ class _SchedulePageState extends State<SchedulePage> {
         '/users/${widget.userId}/medication-schedules/$scheduleId',
         data: {'alarm_enabled': next},
       );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => item['alarm_enabled'] = previous);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("알람 설정 변경에 실패했습니다.")),
+      );
+      return;
+    }
 
+    // 서버 저장은 성공했으므로 기기 알림 예약 실패는 UI를 되돌리지 않음
+    // (다음 대시보드 진입 시 rescheduleAll로 다시 맞춰짐)
+    try {
       if (next) {
         await NotificationService.scheduleMedicationReminder(
           scheduleId: scheduleId,
@@ -186,20 +197,16 @@ class _SchedulePageState extends State<SchedulePage> {
       } else {
         await NotificationService.cancelReminder(scheduleId);
       }
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(next ? "복약 알람을 켰습니다." : "복약 알람을 껐습니다."),
-            duration: const Duration(seconds: 1),
-          ),
-        );
-      }
     } catch (e) {
-      if (!mounted) return;
-      setState(() => item['alarm_enabled'] = previous);
+      debugPrint('기기 알림 예약 변경 실패: $e');
+    }
+
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("알람 설정 변경에 실패했습니다.")),
+        SnackBar(
+          content: Text(next ? "복약 알람을 켰습니다." : "복약 알람을 껐습니다."),
+          duration: const Duration(seconds: 1),
+        ),
       );
     }
   }

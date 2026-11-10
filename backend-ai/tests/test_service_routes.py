@@ -32,7 +32,7 @@ class ServiceRouteTests(unittest.TestCase):
         self.assertFalse(response.json()['medications'][0]['saved_to_db'])
 
     def test_interactions_success_and_failure(self):
-        result = dict(drug_names=['A','B'], item_codes={'A':'1','B':'2'}, dur_warnings=[], ai_report='Report')
+        result = dict(drug_names=['A','B'], item_codes={'A':'1','B':'2'}, dur_warnings=[], ai_report='Report', risk_level='safe')
         with patch.object(interaction_service, 'run_interaction_pipeline', return_value=result):
             response = self.client.post('/interactions', json={'drug_names':['A','B']})
         self.assertEqual(response.status_code, 200)
@@ -139,6 +139,22 @@ class ServiceRouteTests(unittest.TestCase):
         self.assertEqual(len(result['dur_warnings']), 1)
         self.assertIn('Reason', result['dur_warnings'][0])
         self.assertIsNone(result['ai_report'])
+
+    def test_parse_risk_level_reads_tag_not_echoed_criteria(self):
+        parse = interaction_service.parse_risk_level
+        # AI가 기준 문장을 따라 써도 태그가 '안전'이면 safe
+        level, report = parse([], 'RISK: 안전\n위험: 생명 지장 / 주의: 부작용 우려\n함께 복용해도 됩니다.')
+        self.assertEqual(level, 'safe')
+        self.assertNotIn('RISK', report)
+        self.assertEqual(parse([], '**RISK: 주의**\n이유')[0], 'caution')
+        self.assertEqual(parse([], 'RISK: 위험\n이유')[0], 'risk')
+        # 태그가 없으면 caution으로 보수적 판정
+        self.assertEqual(parse([], '설명만 있음')[0], 'caution')
+        # 식약처 DUR 병용금기는 AI가 안전이라 해도 risk
+        self.assertEqual(parse(['🚨 [식약처 DUR 경고] A + B: x'], 'RISK: 안전\n이유')[0], 'risk')
+        # DUR 조회 불완전은 최소 caution
+        self.assertEqual(parse(['⚠️ [DUR 조회 불완전] A + B'], 'RISK: 안전\n이유')[0], 'caution')
+        self.assertEqual(parse([], None), ('safe', None))
 
     def test_moved_item_lookup_keeps_first_result(self):
         response = SimpleNamespace(raise_for_status=lambda: None, json=lambda: {'header':{'resultCode':'00'},'body':{'totalCount':2,'items':[{'ITEM_SEQ':'1'},{'ITEM_SEQ':'2'}]}})
